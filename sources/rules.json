@@ -1,6 +1,7 @@
 {
  "closed": [
   {"site": "hh.ru", "why": "соглашение, пункт 8.8: не допускается читать сайт скриптами и роботами", "source": "https://hh.ru/account/agreement", "checked": "2026-12-28"},
+  {"site": "hh.kz", "why": "соглашение, пункт 9.7: не допускается читать сайт скриптами и роботами", "source": "https://hh.kz/account/agreement", "checked": "2026-12-28"},
   {"site": "careerist.ru", "why": "соглашение, пункт 9.7: не допускается читать сайт скриптами и роботами", "source": "https://careerist.ru/news/infolicense/", "checked": "2026-12-28"},
   {"site": "praktischarzt.de", "why": "условия: запросы скриптами не разрешены", "source": "https://www.praktischarzt.de/agb/", "checked": "2026-12-28"},
   {"site": "maritime-zone.com", "why": "условия: роботы и скрипты только с письменного разрешения", "source": "https://maritime-zone.com/en/terms-of-use", "checked": "2026-12-28"},

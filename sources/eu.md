@@ -21,8 +21,7 @@
 | Великобритания | Университеты | `https://www.jobs.ac.uk/search/?keywords={слово}` | Наука и преподавание, есть и другие страны |
 | Великобритания | Кто может пригласить по визе | `https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers` | Список обновляют каждый рабочий день |
 | Ирландия | Больницы HSE | `https://about.hse.ie/jobs/job-search/` | Одной страницей: `--find` |
-| Польша | OLX | `https://www.olx.pl/praca/q-{слово}/` | Рабочие профессии; слова через дефис, по-польски |
-| Словакия | Profesia | `https://www.profesia.sk/praca/?search_anywhere={слово}` | Иногда отвечает пустотой: повтори через минуту |
+| Польша | OLX | `https://www.olx.pl/praca/q-{слово}/` | Рабочие профессии; слова через дефис, по-польски. Иногда отказывает программам |
 | Сербия | Infostud | `https://poslovi.infostud.com/oglasi-za-posao-{слово}` | Слова через дефис, латиницей без значков |
 | Сербия | Служба занятости | `https://www.nsz.gov.rs/` | |
 | Румыния | Служба занятости | `https://www.anofm.ro/locuri-de-munca-vacante/` | Еженедельные списки файлами |
@@ -63,6 +62,7 @@
 | Испания | Empléate | `https://www.empleate.gob.es/` | Не ответил |
 | Польша | Pracuj, ePraca | `https://www.pracuj.pl/praca/{слово};kw`, `https://oferty.praca.gov.pl/` | robots.txt, * |
 | Чехия | Jobs.cz, служба занятости | `https://www.jobs.cz/prace/?q[]={слово}`, `https://up.gov.cz/volna-mista-v-cr` | Отказывает программам, * |
+| Словакия | Profesia | `https://www.profesia.sk/praca/?search_anywhere={слово}` | Просит пройти проверку на человека |
 | Финляндия | Служба занятости | `https://tyomarkkinatori.fi/en/henkiloasiakkaat/avoimet-tyopaikat` | * |
 | Норвегия | Finn | `https://www.finn.no/job/search?q={слово}` | robots.txt |
 | Эстония, Латвия, Литва | Службы занятости | `https://www.tootukassa.ee/`, `https://cvvp.nva.gov.lv/`, `https://uzt.lt/` | *, robots.txt, отказ |

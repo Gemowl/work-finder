@@ -76,7 +76,7 @@ def open_links():
     for name, word in WORDS.items():
         text = re.split(r"(?m)^## Закрыто", (ROOT / "sources" / name).read_text(encoding="utf-8"))[0]
         links = re.findall(r"`(https?://[^`]+)`", text) + re.findall(r"\]\((https?://[^)]+)\)", text)
-        out += [(name, u.replace("{слово}", word)) for u in dict.fromkeys(links) if "<" not in u]
+        out += [(name, u.replace("{слово}", word)) for u in dict.fromkeys(links) if not re.search("[<…]", u)]
     return out
 
 

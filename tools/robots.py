@@ -1,27 +1,34 @@
 """Можно ли программе читать страницу: sources/rules.json, robots.txt и ответ сайта.
 
-Правило проекта строгое: сайт назвал в robots.txt хотя бы одно имя нашего агента и закрыл ему
-страницу - значит закрыто, даже если общий блок «*» её разрешает. Закрытый сайт программой не
-открываем, его откроет человек. В sources/rules.json лежит то, чего в robots.txt не видно: сайты,
-чьи условия запрещают чтение программами, и адреса, которые сайт сам описал для программ.
+Правило проекта строгое: robots.txt закрыл страницу хотя бы одному имени нашего агента - закрыто.
+Агента, который ходит по просьбе человека (первое имя в NAMES), сайт не назвал - для него действует
+общий блок «*». Не удалось прочитать robots.txt - страницу не открываем. Закрытый сайт откроет
+человек. В sources/rules.json лежит то, чего в robots.txt не видно: сайты, чьи условия запрещают
+чтение программами, и адреса, которые сайт сам описал для программ.
 """
 import html
+import ipaddress
 import json
 import re
 import time
 import urllib.error
 import urllib.request
+import zlib
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
 RULES = Path(__file__).resolve().parent.parent / "sources" / "rules.json"
 UA = "Mozilla/5.0 (compatible; job-search-helper)"
 NAMES = {
-    "claude": ("claude-user", "claude-web", "claude-searchbot", "claudebot", "anthropic-ai"),
-    "openai": ("chatgpt-user", "oai-searchbot", "gptbot"),
+    "claude": ("claude-user", "claude", "claude-code", "claude-web", "claude-searchbot", "claudebot", "anthropic", "anthropic-ai"),
+    "openai": ("chatgpt-user", "chatgpt", "openai", "oai-searchbot", "gptbot"),
 }
 TIMEOUT = 15
 PAUSE = 2.0
+HOPS = 5
+CUT = "\n[дальше не прочитано]"
+ASKS = "просит пройти проверку на человека"
+WALL = ("x-amzn-waf-action", "cf-mitigated")  # с таким заголовком вместо страницы пришла проверка, тело бывает пустым
 
 
 def groups(text):
@@ -35,9 +42,9 @@ def groups(text):
         if key == "user-agent":
             if last != "user-agent":
                 names = []
-            name = value.lower().split("/")[0].strip()
-            names.append(name)
-            found.setdefault(name, [])
+            for name in ([] if value[:1] == "*" else re.findall(r"[a-z][\w-]*", value.lower())) or ["*"]:
+                names.append(name)
+                found.setdefault(name, [])
         else:
             for name in names:
                 found[name].append((key, value))
@@ -71,12 +78,11 @@ def path_of(url):
 def by_text(text, url, agent):
     """Приговор по тексту robots.txt: '' - можно, иначе причина."""
     rules, path = groups(text), path_of(url)
-    names = [n for a in (NAMES if agent == "all" else [agent]) for n in NAMES[a]]
-    named = [n for n in names if n in rules]
-    bad = [n for n in named if not allowed(rules[n], path)]
+    ours = [NAMES[a] for a in (NAMES if agent == "all" else [agent])]
+    bad = [n for names in ours for n in names if n in rules and not allowed(rules[n], path)]
     if bad:
         return "robots.txt закрывает страницу для " + ", ".join(bad)
-    if not named and not allowed(rules.get("*", []), path):
+    if any(names[0] not in rules for names in ours) and not allowed(rules.get("*", []), path):
         return "robots.txt закрывает страницу для всех программ"
     if re.search(r"^\s*content-signal\s*:.*ai-input\s*=\s*no", text, re.I | re.M):
         return "robots.txt запрещает брать текст в ответы ИИ (ai-input=no)"
@@ -106,27 +112,39 @@ def decode(raw, content_type=""):
         return raw.decode("utf-8", "replace")
 
 
-class SameHost(urllib.request.HTTPRedirectHandler):
-    """Не уходит на чужой сайт сам: у того свой robots.txt, его надо спросить."""
+class Stay(urllib.request.HTTPRedirectHandler):
+    """Сам по перенаправлению не идёт: у нового адреса свои правила, их спросит Checker."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if host_of(newurl).removeprefix("www.") != host_of(req.full_url).removeprefix("www."):
-            return None
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    def redirect_request(self, *args):
+        return None
 
 
-def fetch(url, limit=400_000, any_host=False, wait=TIMEOUT):
-    """(код ответа, текст). Код 0 - сайт не ответил, вместо текста причина; переезд на другой
-    сайт - код 3xx и новый адрес."""
-    req = urllib.request.Request(ascii_url(url), headers={"User-Agent": UA, "Accept": "*/*"})
-    opener = urllib.request.build_opener() if any_host else urllib.request.build_opener(SameHost)
+def fetch(url, limit=400_000, wait=TIMEOUT):
+    """(код ответа, текст). Код 0 - сайт не ответил, вместо текста причина; код 3xx - вместо текста новый
+    адрес. Страница длиннее limit байт - начало и в конце CUT. Проверка вместо страницы - 403 и ASKS."""
     try:
-        with opener.open(req, timeout=wait) as r:
-            return r.status, decode(r.read(limit), r.headers.get("Content-Type", ""))
+        req = urllib.request.Request(ascii_url(url), headers={"User-Agent": UA, "Accept": "*/*"})
+        with urllib.request.build_opener(Stay).open(req, timeout=wait) as r:
+            if any(map(r.headers.get, WALL)):
+                return 403, ASKS
+            raw, packed = r.read(limit + 1), r.headers.get("Content-Encoding", "").strip().lower()
+            if packed in ("gzip", "x-gzip", "deflate"):
+                raw = zlib.decompressobj(47).decompress(raw, limit + 1)
+            elif packed not in ("", "identity"):
+                return 0, f"ответ сжат незнакомым способом ({packed})"
+            return r.status, decode(raw[:limit], r.headers.get("Content-Type", "")) + (CUT if len(raw) > limit else "")
     except urllib.error.HTTPError as e:
-        if 300 <= e.code < 400:
-            return e.code, urljoin(url, e.headers.get("Location", ""))
-        return e.code, ""
+        e.close()
+        if any(map(e.headers.get, WALL)):
+            return 403, ASKS
+        if not 300 <= e.code < 400:
+            return e.code, ""
+        where = e.headers.get("Location", "")
+        try:
+            where = where.encode("latin-1").decode("utf-8")
+        except UnicodeError:
+            pass
+        return e.code, urljoin(url, where)
     except Exception as e:
         text = f"{type(e).__name__}: {e}"
         if "CERTIFICATE_VERIFY_FAILED" in text:
@@ -146,8 +164,24 @@ GATE = re.compile(
 GATE_CODE = re.compile(r"cf_chl_opt|ddos-guard|px-captcha|captcha-delivery\.com", re.I)
 
 
+def gate(text, seen):
+    """Вместо страницы проверка «вы не робот»."""
+    return len(seen) < 1500 and bool(GATE.search(seen) or GATE_CODE.search(text))
+
+
 def host_of(url):
-    return urlsplit(url).netloc.lower().split(":")[0]
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+
+
+def inside(host):
+    """Этот компьютер или домашняя сеть: чужая страница не должна водить туда программу."""
+    try:
+        return not ipaddress.ip_address(host).is_global
+    except ValueError:  # имя сайта на цифру не кончается: http://2130706433/ и http://127.1/ - тоже этот компьютер
+        return host == "localhost" or host.endswith((".localhost", ".local")) or bool(re.search(r"(^|\.)(\d+|0x[\da-f]*)\.?$", host))
 
 
 def by_list(url, path=RULES):
@@ -175,6 +209,8 @@ class Checker:
 
     def ask(self, url, **options):
         host = host_of(url)
+        if inside(host):
+            return 0, "это адрес внутри компьютера или домашней сети, а не сайт"
         if host in self.last:
             wait = PAUSE - (time.monotonic() - self.last[host])
             if wait > 0:
@@ -187,30 +223,46 @@ class Checker:
         u = urlsplit(url)
         root = f"{u.scheme}://{u.netloc}"
         if root not in self.cache:
-            self.cache[root] = self.ask(root + "/robots.txt", any_host=True)
+            address = root + "/robots.txt"
+            for _ in range(HOPS + 1):
+                code, text = self.ask(address, limit=2_000_000)
+                if not (300 <= code < 400 and re.match(r"https?://", text)):
+                    break
+                address = text
+            self.cache[root] = code, text
         return self.cache[root]
 
     def rule(self, url):
         """(open | closed | fail, причина) - можно ли открывать, саму страницу не трогает."""
-        if not re.match(r"https?://[^/\s]+", url):
+        try:
+            good = re.match(r"https?://[^/\s]+", url) and host_of(url) and ascii_url(url)
+        except ValueError:
+            good = False
+        if not good:
             return "fail", "это не адрес страницы"
         state, why = by_list(url, self.rules)
         if state:
             return state, why
         code, text = self.robots(url)
         if code in (401, 403, 429):
-            return "closed", f"сайт отказывает программам (ответ {code} на robots.txt)"
-        if code == 0 or code >= 500:
-            return "fail", "сайт не ответил" + (f": {text}" if text else f" (код {code})")
-        page = text[:800].lower()
-        if code == 200 and "<html" not in page and "<!doctype" not in page:
-            why = by_text(text, url, self.agent)
-            if why:
-                return "closed", why
+            return "closed", f"robots.txt не дают, сайт отказывает программам ({text or f'ответ {code}'})"
+        if code == 0:
+            return "fail", f"сайт не ответил: {text}"
+        if code < 200 or 300 <= code < 400 or code >= 500 or 200 < code < 300 and not text.strip():
+            return "fail", f"robots.txt не прочитан (код {code}), без него страницу не открываем"
+        if code < 300:
+            page = text[:800].lower()
+            if "<html" not in page and "<!doctype" not in page:
+                why = by_text(text, url, self.agent)
+                if why:
+                    return "closed", why
+            elif gate(text, visible(text)):
+                return "closed", f"сайт {ASKS}"
         return "open", "robots.txt не запрещает"
 
-    def page(self, url, hops=3, **options):
-        """(open | empty | closed | fail, причина, текст страницы)."""
+    def page(self, url, hops=HOPS, **options):
+        """(open | empty | closed | fail, причина, текст страницы); адрес, на котором всё кончилось, - в self.at."""
+        self.at = url
         state, why = self.rule(url)
         if state != "open":
             return state, why, ""
@@ -221,19 +273,21 @@ class Checker:
             state, why, page = self.page(text, hops - 1, **options)
             return state, f"переехала на {text}; {why}", page
         if code in (401, 403, 429):
-            return "closed", f"сайт отказывает программам (ответ {code})", ""
+            return "closed", f"сайт отказывает программам ({text or f'ответ {code}'})", ""
         if code == 0:
             return "fail", f"сайт не ответил: {text}", ""
+        if code in (404, 410):
+            return "fail", f"такой страницы нет (код {code}): сняли или неверный адрес", ""
         if code >= 400:
             return "fail", f"страница не открывается (код {code})", ""
         seen = visible(text)
         size = len(seen)
-        if size < 1500 and (GATE.search(seen) or GATE_CODE.search(text)):
-            return "closed", "сайт просит пройти проверку на человека", ""
-        if not size:
-            return "empty", "сайт вернул пустую страницу", text
+        if gate(text, seen):
+            return "closed", f"сайт {ASKS}", ""
         if size < 400 and "<html" in text[:3000].lower():
             return "empty", f"страница открывается, но текста в ней {size} знаков: содержимое рисует скрипт", text
+        if not size:
+            return "empty", "сайт вернул пустую страницу, повтори через минуту", text
         return "open", f"страница открывается, текста {size} знаков", text
 
     def verdict(self, url, visit=False):

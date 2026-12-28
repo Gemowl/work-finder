@@ -29,19 +29,41 @@ class Reading(unittest.TestCase):
     def test_links_are_full(self):
         self.assertEqual(["Водитель мусоровоза | https://example.org/job/1", "Слесарь | https://other.example.net/2"],
                          pages.read(PAGE, URL, only_links=True))
+        page = '<html><base href="/careers/"><a href="s?text=a&region=77&amp;section=3">Поиск</a></html>'
+        self.assertEqual(["Поиск | https://example.org/careers/s?text=a&region=77&section=3"], pages.read(page, URL, only_links=True))
+
+    def test_less_and_more_are_not_tags(self):
+        self.assertEqual(["Возраст < 45 лет, стаж > 3 лет"], pages.read("<p>Возраст &lt; 45 лет, стаж &gt; 3 лет</p>", URL))
+
+    def test_plain_table_keeps_rows(self):
+        text = "город;вакансия\nСамара;водитель\nКазань;слесарь\nУфа;повар\nПермь;сторож\nОмск;врач\n"
+        self.assertEqual(6, len(pages.read(text, URL)))
+        self.assertEqual(["Уфа;повар", "Пермь;сторож", "Омск;врач"], pages.read(text, URL, find="врач"))
 
     def test_json_one_record_a_line(self):
-        data = {"total": {"value": 2}, "facets": [{"n": 1}, {"n": 2}, {"n": 3}],
+        data = {"total": {"value": 2}, "facets": [{"n": n} for n in range(5)],
                 "hits": [{"name": "Водитель", "text": "<p>Вывоз&nbsp;" + "а" * 900 + "</p>", "empty": None},
                          {"name": "Хирург", "places": [{"city": "Рига"}, {"city": "Лиепая"}]}]}
         rows = pages.read(json.dumps(data), URL)
-        self.assertEqual(3, len(rows))
-        self.assertIn('"total": {"value": 2}', rows[0])
-        self.assertNotIn("<p>", rows[1])
-        self.assertLess(len(rows[1]), 500)
-        self.assertIn("Лиепая", rows[2])
-        self.assertEqual([rows[2]], pages.read(json.dumps(data), URL, find="хирург"))
+        self.assertEqual(8, len(rows))
+        self.assertIn('"total.value": 2', rows[0])
+        self.assertNotIn("<p>", rows[6])
+        self.assertLess(len(rows[6]), 500)
+        self.assertIn("Лиепая", rows[7])
+        self.assertEqual([rows[7]], pages.read(json.dumps(data), URL, find="хирург"))
         self.assertEqual(['{"status": "ok"}'], pages.read('{"status": "ok"}', URL))
+
+    def test_json_hides_nothing(self):
+        text = "Условия. " * 100 + "Нужна категория C."
+        job = {"title": "Водитель", "content": f"<p>{text}</p>", "offices": [{"name": "Самара"}], "teams": [{"name": "Вывоз"}]}
+        rows = pages.read(json.dumps(job), URL)
+        self.assertIn("Нужна категория C.", rows[0])
+        self.assertEqual(3, len(rows))
+        many = {"jobs": [{"name": f"Место {i}", "text": text + f" Код {i}."} for i in range(9)]}
+        self.assertIn("…", pages.read(json.dumps(many), URL)[0])
+        self.assertIn("Код 7.", pages.read(json.dumps(many), URL, find="код 7.")[0])
+        cut = json.dumps(many, ensure_ascii=False)[:-40]
+        self.assertEqual(1, sum("Место 3" in row for row in pages.read(cut, URL, find="место 3")))
 
     def test_feed(self):
         feed = """<?xml version="1.0"?><rss><channel><title>Лента</title><item><title><![CDATA[Водитель & Ко]]></title>
@@ -59,7 +81,7 @@ class Command(unittest.TestCase):
     def run_it(self, answers, *args):
         out = io.StringIO()
 
-        def get(url, limit=0, any_host=False, wait=0):
+        def get(url, limit=0, wait=0):
             return answers.get(url, (404, ""))
         make = finder.robots.Checker
         with mock.patch.object(finder.robots, "Checker", lambda agent: make(agent, get=get, sleep=lambda s: None)), \
@@ -79,6 +101,19 @@ class Command(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertTrue(text.startswith("НЕЛЬЗЯ"))
         self.assertNotIn("Вакансия номер", text)
+
+    def test_file_is_not_printed(self):
+        for body in ("%PDF-1.7\n" + "\ufffd" * 500, "PK\x03\x04\x14\0" + "\ufffd" * 500):
+            code, text = self.run_it({URL: (200, body)})
+            self.assertEqual((0, 1), (code, len(text.splitlines())))
+            self.assertIn("это файл", text)
+
+    def test_moved_and_unfinished(self):
+        there, page = "https://other.example.net/careers/", '<html><a href="job/1">Водитель</a>' + "<p>текст</p>" * 200 + "</html>"
+        _, text = self.run_it({URL: (301, there), there: (200, page + finder.robots.CUT)}, "--links")
+        self.assertIn("Водитель | https://other.example.net/careers/job/1", text)
+        self.assertIn("прочитано только начало", text.splitlines()[0])
+        self.assertNotIn(finder.robots.CUT.strip(), text)
 
 
 if __name__ == "__main__":

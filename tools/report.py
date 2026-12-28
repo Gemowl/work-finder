@@ -2,7 +2,9 @@
 import datetime
 import html
 import json
+import os
 import re
+import time
 import zipfile
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -18,49 +20,99 @@ FIT = ("yes", "maybe", "no")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}$")
 
 
+ALIEN = re.compile("[\ud800-\udfff]")  # половинки знаков и байты не из UTF-8
+
+
 class Broken(Exception):
     """Папка поиска испорчена или файл занят: показать словами."""
+
+
+def replace(path, text):
+    """Файл целиком: обрыв посреди записи оставляет прежний. На Windows занятый файл ждём секунду."""
+    new = path.with_name(f"{path.name}.{os.getpid()}.new")
+    new.write_text(ALIEN.sub("", text), encoding="utf-8")
+    for left in range(9, -1, -1):
+        try:
+            return new.replace(path)
+        except PermissionError:
+            if not left:
+                raise Broken(f"файл занят: {path}")
+            time.sleep(0.1)
 
 
 # ---------- чтение и проверка записей ----------
 
 def lines_of(path):
+    """Строки файла; байты не из UTF-8 остаются знаками ALIEN только в своей строке."""
     data = path.read_bytes()
-    code = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
-    return data.decode(code).replace("\r\n", "\n").split("\n")
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", "replace").replace("\r\n", "\n").split("\n")
+    return [line.decode("utf-8-sig", "surrogateescape") for line in data.splitlines()]
+
+
+def text_of(path):
+    text = "\n".join(lines_of(path)) if path.is_file() else ""
+    if ALIEN.search(text):
+        raise Broken(f"{path.name} записан не в UTF-8, перезапиши его")
+    return text
+
+
+def tidy(value, key=""):
+    """Значение текстом, как его ждёт документ; список вариантов ответа остаётся списком."""
+    if value is None or key == "options" and isinstance(value, list):
+        return value
+    if isinstance(value, bool):
+        return "да" if value else ""
+    if isinstance(value, dict):
+        value = [f"{k}: {v}" for k, v in value.items()]
+    return ALIEN.sub("", ", ".join(map(str, value)) if isinstance(value, list) else str(value))
 
 
 def rows(folder, name):
-    """([записи], ["где: ошибка"]) из всех порций: found.jsonl, found-2.jsonl, ..."""
+    """([записи], ["где: ошибка"]) из всех порций по порядку: found.jsonl, found-2.jsonl, ..."""
     good, bad = [], []
-    for path in sorted(Path(folder).glob(f"{name}*.jsonl")):
-        try:
-            lines = lines_of(path)
-        except UnicodeError:
-            bad.append(f"{path.name}: файл записан не в UTF-8, перезапиши его")
-            continue
-        for n, line in enumerate(lines, 1):
+
+    def order(path):
+        return int((re.findall(r"\d+", path.stem) or ["1"])[-1]), path.name
+
+    for path in sorted(Path(folder).glob(f"{name}*.jsonl"), key=order):
+        for n, line in enumerate(lines_of(path), 1):
             where = f"{path.name}, строка {n}"
             if not line.strip():
+                continue
+            if ALIEN.search(line):
+                bad.append(f"{where}: записана не в UTF-8, перезапиши её")
                 continue
             try:
                 row = json.loads(line)
             except ValueError as e:
                 bad.append(f"{where}: это не JSON ({e})")
                 continue
-            if isinstance(row, dict):
-                row["_at"] = where
-                good.append(row)
-            else:
+            if not isinstance(row, dict):
                 bad.append(f"{where}: нужна запись в фигурных скобках")
+                continue
+            row = {k: tidy(v, k) for k, v in row.items()}
+            if row.get("rank") and row["rank"] not in ("1", "2", "3"):
+                bad.append(f"{where}: rank - 1, 2 или 3")
+            row["rank"] = int(row["rank"]) if row.get("rank") in ("1", "2", "3") else None
+            row["_at"] = where
+            good.append(row)
     return good, bad
 
 
 def load_topics(search):
     try:
-        return json.loads((Path(search) / "topics.json").read_text(encoding="utf-8"))
+        return json.loads((Path(search) / "topics.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as e:
         raise Broken(f"не читается topics.json: {e}")
+
+
+def web(url):
+    """Настоящий адрес страницы, а не javascript:, file: или обрывок."""
+    try:
+        return bool(re.match(r"https?://[^\s/\x00-\x1f]+\.[^\s/\x00-\x1f]+", url) and robots.ascii_url(url))
+    except (TypeError, ValueError):
+        return False
 
 
 def is_date(value):
@@ -82,7 +134,7 @@ def problems(folder):
             gone = [k for k in needed if r.get(k) in (None, "", [])]
             if gone:
                 out.append(f"{where}: нет поля {', '.join(gone)}")
-            if "url" in needed and r.get("url") and not re.match(r"https?://[^\s/]+\.[^\s/]+", str(r["url"])):
+            if "url" in needed and r.get("url") and not web(r["url"]):
                 out.append(f"{where}: url - не адрес страницы")
             for text in more(r):
                 out.append(f"{where}: {text}")
@@ -100,8 +152,6 @@ def problems(folder):
             yield "нет quote - короткой фразы со страницы, по которой видно, что место настоящее и открыто"
         if r.get("deadline") and not is_date(r["deadline"]):
             yield "deadline - дата вида 2027-01-31 или пусто"
-        if r.get("rank") not in (None, 1, 2, 3):
-            yield "rank - 1, 2 или 3"
         if r.get("checked") and not is_date(r["checked"]):
             yield "checked - дата вида 2027-01-31"
 
@@ -118,6 +168,8 @@ def problems(folder):
     look("sources", ("name", "url", "looked", "date"), lambda r: ())
     look("closed", ("name", "url", "why", "look"), closed)
     look("questions", ("id", "q"), lambda r: ())
+    ids = [r.get("id") for r in rows(folder, "questions")[0]]
+    out += [f"questions: номер {i} повторяется, дай новому вопросу следующий" for i in dict.fromkeys(ids) if i and ids.count(i) > 1]
     return out
 
 
@@ -126,24 +178,32 @@ def problems(folder):
 def norm(url):
     u = urlsplit(str(url).strip())
     query = urlencode([(k, v) for k, v in parse_qsl(u.query, keep_blank_values=True)
-                       if not k.lower().startswith("utm_") and k.lower() not in ("ref", "source", "fbclid", "gclid")])
-    return u.netloc.lower().removeprefix("www.") + u.path.rstrip("/") + (f"?{query}" if query else "")
+                       if not k.lower().startswith("utm_") and k.lower() not in ("fbclid", "gclid")])
+    inner = "#" + u.fragment if u.fragment[:1] in ("/", "!") else ""  # на таких сайтах страница стоит после решётки
+    return u.netloc.lower().removeprefix("www.") + u.path.rstrip("/") + (f"?{query}" if query else "") + inner
+
+
+def over(old, new):
+    """Новая запись поверх старой: пустое берётся из старой, кроме причин прежнего решения и прошедшего срока."""
+    gone = ("why", "terms", "late", "deadline" if old.get("late") else "late")
+    return {**{k: v for k, v in old.items() if k not in gone}, **{k: v for k, v in new.items() if v not in (None, "", [])}}
 
 
 def merge(items, key, better=None):
-    """Повторы из разных тем - в одну запись; topics запоминает, кто нашёл."""
-    out = {}
+    """Повторы в одну запись: в одной теме верна последняя строка, между темами - лучшая. topics помнит, кто нашёл,
+    against - почему то же место отвергла другая тема."""
+    mine, out = {}, {}
     for item in items:
-        k = key(item)
-        old = out.get(k)
-        if old is None:
+        k = (item["topics"][0], key(item))
+        mine[k] = over(mine[k], item) if k in mine else item
+    for (_, k), item in mine.items():
+        if k not in out:
             out[k] = item
             continue
-        topics = sorted(set(old["topics"] + item["topics"]))
-        if better and better(item) < better(old):
-            item = {**old, **{a: b for a, b in item.items() if b not in (None, "", [])}}
-            out[k] = item
-        out[k]["topics"] = topics
+        best, other = (item, out[k]) if better and better(item) < better(out[k]) else (out[k], item)
+        out[k] = {**over(other, best), "topics": sorted(set(best["topics"] + other["topics"]))}
+        if other.get("fit") == "no" and best.get("fit") != "no" and not (other.get("late") and best.get("deadline")):
+            out[k]["against"] = other.get("why") or f"срок прошёл {other.get('deadline')}"
     return list(out.values())
 
 
@@ -152,22 +212,33 @@ def rank_of(r):
     return (FIT.index(fit) if fit in FIT else 1, r.get("rank") or 3, r.get("deadline") or "9999")
 
 
-def number(search, places):
-    """Постоянные номера: место сохраняет свой номер при каждой новой сборке."""
+def place_key(r):
+    return norm(r["url"]), str(r["name"]).strip().lower()
+
+
+def places_of(folder, topic):
+    """Места одной темы без повторов: исправление - новая строка о том же месте, а не ещё одно место."""
+    good = [{**r, "topics": [topic]} for r in rows(folder, "found")[0] if web(r.get("url")) and r.get("name")]
+    return merge(good, place_key)
+
+
+def number(search, places, rejected=()):
+    """Постоянные номера: место сохраняет свой при каждой новой сборке, номер отвергнутого никому не переходит."""
     path = search / "numbers.json"
     try:
-        book = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        book = []
+        book = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else []
+    except (OSError, ValueError) as e:
+        raise Broken(f"не читается numbers.json, в нём номера мест: {e}. Удалишь его - места получат новые номера")
     exact = {(b["url"], b["name"]): b["n"] for b in book}
-    by_url, now = {}, {}
+    by_url, now, taken = {}, {}, set(map(place_key, rejected))
     for b in book:
-        by_url.setdefault(b["url"], []).append(b["n"])
+        if (b["url"], b["name"]) not in taken:
+            by_url.setdefault(b["url"], []).append(b["n"])
     for p in places:
         now[norm(p["url"])] = now.get(norm(p["url"]), 0) + 1
     last, used = max((b["n"] for b in book), default=0), set()
     for p in places:
-        url, name = norm(p["url"]), str(p["name"]).strip().lower()
+        url, name = place_key(p)
         n = exact.get((url, name))
         if n is None and now[url] == 1 and len(by_url.get(url, [])) == 1:
             n = by_url[url][0]
@@ -178,7 +249,7 @@ def number(search, places):
         p["n"] = n
         if (url, name) not in exact:
             book = [b for b in book if b["n"] != n] + [{"n": n, "url": url, "name": name}]
-    path.write_text(json.dumps(sorted(book, key=lambda b: b["n"]), ensure_ascii=False, indent=0) + "\n", encoding="utf-8")
+    replace(path, json.dumps(sorted(book, key=lambda b: b["n"]), ensure_ascii=False, indent=0) + "\n")
 
 
 def collect(search, today=None):
@@ -190,19 +261,19 @@ def collect(search, today=None):
     for topic in data["topics"]:
         for name in got:
             for r in rows(search / "topics" / topic["dir"], name)[0]:
-                if r.get("url") and (r.get("name") or r.get("text")):
+                if web(r.get("url")) and r.get("text" if name == "facts" else "name"):
                     r["topics"] = [topic["id"]]
                     got[name].append(r)
-    found = merge(got["found"], lambda r: (norm(r["url"]), str(r["name"]).strip().lower()), rank_of)
-    for r in found:
+    for r in got["found"]:
         if is_date(r.get("deadline")) and r["deadline"] < today and r.get("fit") != "no":
             r["fit"], r["late"] = "no", True
+    found = merge(got["found"], place_key, rank_of)
     order = {k: i for i, k in enumerate(KINDS)}
     places = [r for r in found if r.get("fit") != "no"]
     places.sort(key=lambda r: (order.get(r.get("kind"), 99),) + rank_of(r) + (str(r["name"]).lower(),))
-    number(search, places)
-    return {"title": data["title"], "date": today, "topics": data["topics"], "places": places,
-            "rejected": [r for r in found if r.get("fit") == "no"],
+    rejected = [r for r in found if r.get("fit") == "no"]
+    number(search, places, rejected)
+    return {"title": data["title"], "date": today, "topics": data["topics"], "places": places, "rejected": rejected,
             "facts": merge(got["facts"], lambda r: (r.get("section"), str(r.get("text")).strip().lower())),
             "sources": merge(got["sources"], lambda r: norm(r["url"])),
             "closed": sorted(merge(got["closed"], lambda r: norm(r["url"])),
@@ -210,10 +281,18 @@ def collect(search, today=None):
 
 
 # ---------- документ как список блоков ----------
-# блок: (вид, строки, якорь); строка: (стиль, кусочки); кусочек: (t|b|a|ref, текст, адрес или номер)
+# блок: (вид, строки, якорь карточки или номер пункта); строка: (стиль, кусочки); кусочек: (t|b|a|ref, текст, адрес или номер)
 
-INLINE = re.compile(r"\*\*(?P<b>.+?)\*\*|\[(?P<name>[^\]]+)\]\(<?(?P<url>[^)>\s]+)>?\)|№\s?(?P<ref>\d+)"
-                    r"|(?P<raw>https?://[^\s<>«»]*[^\s<>«».,;:!?)])|(?P<mail>[\w.+-]+@[\w-]+\.[\w.-]*\w)")
+INLINE = re.compile(r"\*\*(?P<b>.+?)\*\*"
+                    r"|\[(?P<name>[^\]]+)\]\(<?(?P<url>(?:https?://|mailto:)(?:[^()<>\s]|\([^()<>\s]*\))+)>?\)"
+                    r"|№\s?(?P<ref>[1-9]\d*)(?![\w/-])"
+                    r"|(?P<raw>https?://(?:[^\s<>«»()]|\([^\s<>«»()]*\))*(?:[^\s<>«».,;:!?()]|\([^\s<>«»()]*\)))"
+                    r"|(?P<mail>[\w.+-]+@[\w-]+\.[\w.-]*\w)")
+
+
+def link(text, url):
+    """Ссылка; адрес не страницы и не почты остаётся просто текстом."""
+    return ("a", text, url) if web(url) or re.match(r"mailto:[^\s\x00-\x1f]+$", url) else ("t", text, None)
 
 
 def inline(text, refs=()):
@@ -222,15 +301,14 @@ def inline(text, refs=()):
         if m.start() > at:
             out.append(("t", text[at:m.start()], None))
         if m["b"]:
-            inner = inline(m["b"], refs)
-            out += inner if any(k == "ref" for k, _, _ in inner) else [("b", m["b"], None)]
+            out += [("b" if k == "t" else k, t, w) for k, t, w in inline(m["b"], refs)]
         elif m["name"]:
-            out.append(("a", m["name"], m["url"]))
+            out.append(link(m["name"], m["url"]))
         elif m["ref"]:
             n = int(m["ref"])
             out.append(("ref", f"№\u00a0{n}", n) if n in refs else ("t", m[0], None))
         elif m["raw"]:
-            out.append(("a", m["raw"], m["raw"]))
+            out.append(link(m["raw"], m["raw"]))
         else:
             out.append(("a", m["mail"], "mailto:" + m["mail"]))
         at = m.end()
@@ -256,7 +334,10 @@ def from_md(text, refs):
         if head:
             blocks.append(("h3", [("", inline(head[1], refs))], None))
         elif mark:
-            blocks.append(("li" if mark[1] else "ol", [("", inline(mark[3], refs))], None))
+            n = int(mark[2] or 0)
+            if n and blocks and blocks[-1][0] == "ol":
+                n = blocks[-1][2] + 1
+            blocks.append(("ol" if n else "li", [("", inline(mark[3], refs))], n or None))
         elif line.strip():
             if line[:1].isspace() and not buf and blocks and blocks[-1][0] in ("li", "ol"):
                 kind, lines, anchor = blocks.pop()
@@ -271,7 +352,11 @@ def labels(search):
     base = json.loads((ROOT / "templates" / "labels.ru.json").read_text(encoding="utf-8"))
     own = Path(search) / "labels.json"
     if own.is_file():
-        for key, value in json.loads(own.read_text(encoding="utf-8-sig")).items():
+        try:
+            mine = dict(json.loads(text_of(own)))
+        except (TypeError, ValueError) as e:
+            raise Broken(f"не читается labels.json: {e}")
+        for key, value in mine.items():
             if isinstance(value, dict) and isinstance(base.get(key), dict):
                 base[key].update(value)
             else:
@@ -288,9 +373,7 @@ def sentence(*parts):
 
 
 def own_text(search, name, refs):
-    path = Path(search) / name
-    text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
-    return from_md(text, refs) if text.strip() else []
+    return from_md(text_of(Path(search) / name), refs)
 
 
 def compose(search, data, L):
@@ -326,8 +409,8 @@ def compose(search, data, L):
         parts.append((L["kinds"].get(kind, kind), [card(p) for p in data["places"] if str(p.get("kind")) == kind]))
     for section in FACTS:
         parts.append((L["facts"][section], [
-            ("li", [("", inline(f["text"], refs) + [("t", " (", None), ("a", f.get("source") or robots.host_of(f["url"]), f["url"]),
-                                                    ("t", f", {day(f.get('checked'), L)})", None)])], None)
+            ("li", [("", inline(f["text"]) + [("t", " (", None), ("a", f.get("source") or robots.host_of(f["url"]), f["url"]),
+                                              ("t", f", {day(f.get('checked'), L)})", None)])], None)
             for f in data["facts"] if f.get("section") == section]))
     parts.append((L["watch"], [
         ("li", [("", [("a", str(s["name"]), s["url"])] + inline(": " + sentence(s["again"], s.get("looked"))))], None)
@@ -351,7 +434,7 @@ def compose(search, data, L):
     for c in data["closed"]:
         lines = [("", [("a", str(c["name"]), c["url"])]), ("", [("b", L["look"] + ": ", None)] + inline(c.get("look", ""))),
                  ("small", inline(L["reason"] + ": " + sentence(L["why"].get(c.get("why"), c.get("why")), c.get("hint"))))]
-        shut.append(("ol", lines, None))
+        shut.append(("ol", lines, len(shut)))
     parts.append((L["closed"], shut))
     made = L["made"].format(date=day(data["date"], L), topics=len(data["topics"]), places=len(data["places"]),
                             closed=len(data["closed"]))
@@ -363,7 +446,8 @@ def compose(search, data, L):
 def md_inline(pieces):
     out = ""
     for kind, text, where in pieces:
-        text = text.replace("[", "\\[").replace("]", "\\]") if kind in ("a", "ref") else text
+        text = re.sub(r"<(?=[a-zA-Z/!?])", r"\\<", text)
+        text = text.replace("[", "\\[").replace("]", "\\]") if kind in ("a", "ref") else text.replace("](", "]\\(")
         if kind == "b":
             out += f"**{text.strip()}**" + (" " if text.endswith(" ") else "")
         elif kind == "a":
@@ -378,17 +462,16 @@ def to_md(title, made, parts):
     out = [f"# {title}", made]
     for name, blocks in parts:
         out.append(f"## {name}")
-        n, listing = 0, []
-        for kind, lines, _ in blocks + [("end", [], None)]:
+        listing = []
+        for kind, lines, anchor in blocks + [("end", [], None)]:
             if kind not in ("li", "ol") and listing:
                 out.append("\n".join(listing))
                 listing = []
-            n = n + 1 if kind == "ol" else 0
             body = [md_inline(x) for _, x in lines]
             if kind == "h3":
                 out.append("### " + body[0])
             elif kind in ("li", "ol"):
-                listing.append(("- " if kind == "li" else f"{n}. ") + "  \n   ".join(body))
+                listing.append(("- " if kind == "li" else f"{anchor}. ") + "  \n   ".join(body))
             elif kind != "end":
                 out.append("  \n".join(body))
     return "\n\n".join(out) + "\n"
@@ -443,7 +526,7 @@ def to_html(title, made, parts, lang):
             if kind == "h3":
                 out.append(f"<h3>{body[0][1]}</h3>")
             elif want:
-                out.append(f"<li>{body[0][1] if len(body) == 1 else many}</li>")
+                out.append(("<li>" if kind == "li" else f'<li value="{anchor}">') + (body[0][1] if len(body) == 1 else many) + "</li>")
             elif kind == "card":
                 out.append(f'<div class="card" id="{anchor}">{many}</div>')
             elif kind == "p":
@@ -487,7 +570,8 @@ def docx_styles(lang):
             + "</w:styles>")
 
 
-def docx_numbering(lists):
+def docx_numbering(starts):
+    """starts - с какого номера начинается каждый нумерованный список."""
     def level(fmt, text):
         return (f'<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="{fmt}"/><w:lvlText w:val="{text}"/>'
                 '<w:lvlJc w:val="left"/><w:pPr><w:ind w:left="454" w:hanging="340"/></w:pPr></w:lvl>')
@@ -495,12 +579,12 @@ def docx_numbering(lists):
     return (HEAD + f'<w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>'
             + level("bullet", "•") + '</w:abstractNum><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>'
             + level("decimal", "%1.") + '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>'
-            + "".join(f'<w:num w:numId="{n}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/>'
-                      "</w:lvlOverride></w:num>" for n in range(2, lists + 2)) + "</w:numbering>")
+            + "".join(f'<w:num w:numId="{n}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="{start}"/>'
+                      "</w:lvlOverride></w:num>" for n, start in enumerate(starts, 2)) + "</w:numbering>")
 
 
 def to_docx(path, title, made, parts, lang):
-    links, body, lists, marks = {}, [], 0, 0
+    links, body, starts, marks = {}, [], [], 0
 
     def run(text, bold=False, link=False):
         style = ('<w:rStyle w:val="Hyperlink"/>' if link else "") + ("<w:b/>" if bold else "")
@@ -539,12 +623,12 @@ def to_docx(path, title, made, parts, lang):
         before = None
         for kind, lines, anchor in blocks:
             if kind == "ol" and before != "ol":
-                lists += 1
+                starts.append(anchor)
             before = kind
             if kind == "h3":
                 para("Heading2", pieces(lines[0][1]))
             elif kind in ("li", "ol"):
-                num = item(1 if kind == "li" else lists + 1)
+                num = item(1 if kind == "li" else len(starts) + 1)
                 for j, (style, x) in enumerate(lines):
                     para("Small" if style == "small" else ("Tight" if len(lines) > 1 else ""), pieces(x),
                          num if j == 0 else '<w:ind w:left="454"/>')
@@ -572,7 +656,7 @@ def to_docx(path, title, made, parts, lang):
         "word/_rels/document.xml.rels": HEAD + f'<Relationships xmlns="{pack}/relationships">'
         f'<Relationship Id="rId1" Type="{REL}/styles" Target="styles.xml"/>'
         f'<Relationship Id="rId2" Type="{REL}/numbering" Target="numbering.xml"/>{rels}</Relationships>',
-        "word/styles.xml": docx_styles(lang), "word/numbering.xml": docx_numbering(lists),
+        "word/styles.xml": docx_styles(lang), "word/numbering.xml": docx_numbering(starts),
     }
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, text in files.items():
@@ -591,14 +675,15 @@ def build(search, today=None):
     title, made, parts = compose(search, data, L)
     warnings = []
     for name, what in (("summary.md", L["summary"]), ("start.md", L["start"])):
-        path = search / name
-        text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+        text = text_of(search / name)
         if not text.strip():
             warnings.append(f"нет раздела «{what}»: напиши {name}")
         known = {p["n"] for p in data["places"]}
-        gone = [n for n in map(int, re.findall(r"№\s?(\d+)", text)) if n not in known]
+        gone = [n for n in map(int, re.findall(r"№\s?([1-9]\d*)(?![\w/-])", text)) if n not in known]
         if gone:
             warnings.append(f"{name} ссылается на номера, которых нет: {', '.join(map(str, gone))}")
+    warnings += [f"№ {p['n']} {p['name']}: другая тема его отвергла ({p['against']}). Проверь и поправь запись"
+                 for p in data["places"] if p.get("against")]
     left = [t["id"] for t in data["topics"] if t["state"] in ("planned", "running")]
     if left:
         warnings.append("не закончены темы: " + ", ".join(left))
