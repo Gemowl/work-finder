@@ -1,0 +1,20 @@
+{
+ "closed": [
+  {"site": "hh.ru", "why": "соглашение, пункт 8.8: не допускается читать сайт скриптами и роботами", "source": "https://hh.ru/account/agreement", "checked": "2026-12-28"},
+  {"site": "careerist.ru", "why": "соглашение, пункт 9.7: не допускается читать сайт скриптами и роботами", "source": "https://careerist.ru/news/infolicense/", "checked": "2026-12-28"},
+  {"site": "praktischarzt.de", "why": "условия: запросы скриптами не разрешены", "source": "https://www.praktischarzt.de/agb/", "checked": "2026-12-28"},
+  {"site": "maritime-zone.com", "why": "условия: роботы и скрипты только с письменного разрешения", "source": "https://maritime-zone.com/en/terms-of-use", "checked": "2026-12-28"},
+  {"site": "talent.com", "why": "условия: собирать данные программой нельзя", "source": "https://www.talent.com/terms-of-service", "checked": "2026-12-28"},
+  {"site": "wellfound.com", "why": "условия: автоматический сбор запрещён", "source": "https://wellfound.com/terms", "checked": "2026-12-28"},
+  {"site": "ycombinator.com", "why": "условия: роботы и сбор данных запрещены", "source": "https://www.ycombinator.com/legal", "checked": "2026-12-28"},
+  {"site": "arc.dev", "why": "условия: роботы, скрипты и обход страниц запрещены", "source": "https://arc.dev/terms", "checked": "2026-12-28"},
+  {"site": "crossover.com", "why": "условия: любые автоматические средства запрещены", "source": "https://www.crossover.com/website-terms", "checked": "2026-12-28"},
+  {"site": "smartcat.com", "why": "условия: роботы без разрешения запрещены", "source": "https://www.smartcat.com/legal/terms/", "checked": "2026-12-28"},
+  {"site": "impactpool.org", "why": "условия: собирать данные без разрешения нельзя", "source": "https://www.impactpool.org/about/terms_of_service", "checked": "2026-12-28"},
+  {"site": "himalayas.app", "why": "условия: роботы запрещены, для программ у сайта отдельный API", "source": "https://himalayas.app/terms", "checked": "2026-12-28"}
+ ],
+ "open": [
+  {"site": "opendata.trudvsem.ru/api/", "why": "сайт сам описал этот адрес для программ", "source": "https://trudvsem.ru/opendata/api", "checked": "2026-12-28"},
+  {"site": "himalayas.app/jobs/api", "why": "сайт сам описал этот адрес для программ", "source": "https://himalayas.app/api", "checked": "2026-12-28"}
+ ]
+}
