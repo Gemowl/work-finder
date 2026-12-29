@@ -209,6 +209,27 @@ def problems(folder):
     return out
 
 
+HINTS = ("Дословно, с датой.", "Каждый ответ отдельной строкой", "Условия, по которым чаты решают", "От чего человек отказался и почему.",
+         "Что проверено и повторять не надо", "Как о человеке говорить и о чём молчать")
+
+
+def profile(search):
+    """{раздел: [строки]} из profile.md без подсказок шаблона. Раздел узнаётся по первым словам."""
+    out, now = {}, ""
+    for line in text_of(Path(search) / "profile.md").splitlines():
+        head = re.match(r"##\s+(.+)", line)
+        if head:
+            now = head[1].strip().lower()
+            out.setdefault(now, [])
+        elif now and line.strip() and not line.strip().startswith(HINTS) and not re.fullmatch(r"\s*[-*]\s*[^:]+:\s*", line):
+            out[now].append(line.rstrip())
+    return out
+
+
+def said(search, *starts):
+    return [line for name, rows_ in profile(search).items() if name.startswith(starts) for line in rows_]
+
+
 # ---------- сведение тем вместе ----------
 
 def norm(url):
