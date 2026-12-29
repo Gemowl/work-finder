@@ -313,14 +313,15 @@ def twins(found):
     out, by_addr, by_role = [], {}, {}
     for r in found:
         mine = addresses(r)
-        pair = (firm(r["company"]), role(r)) if r.get("company") and r.get("kind") == "job" else None
+        pair = (firm(r["company"]), role(r), pages.plain(r.get("place") or "")) if r.get("company") and r.get("kind") == "job" else None
         at = next((by_addr[a, strict] for a in mine for strict in (True, False)
                    if (a, strict) in by_addr and (strict or (r.get("origin") and a == norm(r["origin"])))), None)
         if at is not None and r.get("company") and out[at].get("company") and firm(r["company"]) != firm(out[at]["company"]):
             at = None
         if at is None and pair in by_role:
             there = out[by_role[pair]]
-            if robots.host_of(there["url"]).removeprefix("www.") != robots.host_of(r["url"]).removeprefix("www."):
+            if robots.host_of(there["url"]).removeprefix("www.") != robots.host_of(r["url"]).removeprefix("www.") and not (
+                    r.get("pay") and there.get("pay") and pages.plain(r["pay"]) != pages.plain(there["pay"])):
                 at = by_role[pair]
         if at is None:
             at = len(out)
@@ -669,7 +670,7 @@ def compose(search, data, L):
 
     read = {access.site_of(s["url"]) for s in data["sources"] if marked(s)}
     left = [c for c in data["closed"] if pick(c) != "skip" and not (pick(c) == "open" and access.site_of(c["url"]) in read)]
-    shut = [("p", [("", inline(L["closed_note"]))], None)] if left else [("p", [("", inline(L["closed_none"]))], None)]
+    shut = [("p", [("", inline(L["closed_note"]))], None)] if left else [("p", [("", inline(L["closed_settled" if data["closed"] else "closed_none"]))], None)]
     for c in left:
         lines = [("", [("a", str(c["name"]), c["url"])]), ("", [("b", L["look"] + ": ", None)] + inline(c.get("look", ""))),
                  ("small", inline(L["reason"] + ": " + sentence(L["why"].get(c.get("why"), c.get("why")), c.get("hint"))))]

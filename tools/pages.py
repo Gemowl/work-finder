@@ -42,9 +42,26 @@ def pieces(quote):
     return [p for p in parts if p] or [plain(quote)]
 
 
+def edged(c):
+    return c.isdigit() or (c.isalpha() and c.lower() != c.upper())
+
+
+def whole_in(part, text):
+    """Часть цитаты целыми словами: «Java» нет в «JavaScript»."""
+    pos = text.find(part)
+    while pos >= 0:
+        end = pos + len(part)
+        if not (pos and edged(part[0]) and edged(text[pos - 1])) and not (end < len(text) and edged(part[-1]) and edged(text[end])):
+            return True
+        pos = text.find(part, pos + 1)
+    return False
+
+
 def words_in(quote, text, ready=False):
-    """Все части цитаты есть в тексте. ready - текст уже прошёл plain."""
-    text = text if ready else plain(text)
+    """Все части цитаты есть в тексте. ready - текст уже прошёл plain, и ищем целыми словами."""
+    if ready:
+        return all(whole_in(p, text) for p in pieces(quote))
+    text = plain(text)
     return all(p in text for p in pieces(quote))
 
 
@@ -69,7 +86,7 @@ def whole(text):
 
 
 def alive_quote(quote, text):
-    return words_in(quote, whole(text))
+    return words_in(quote, plain(whole(text)), True)
 
 
 LD = re.compile(r"""(?is)<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>""")

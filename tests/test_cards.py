@@ -101,7 +101,7 @@ class Apply(Base):
     def test_quote(self):
         for page, state, word in (("<p>Требуется</p><p>тестировщик</p>", "open", "ЦИТАТА НА МЕСТЕ"), ("<p>Архив</p>", "open", "ЦИТАТЫ НЕТ"),
                                   ("", "closed", "НЕ ПРОВЕРЕНО")):
-            with mock.patch.object(finder, "reader", lambda agent="all": Fake(page, state)):
+            with mock.patch.object(finder, "reader", lambda *a, **k: Fake(page, state)):
                 self.assertIn(word, self.run_it("quote", ".", "1")[1])
 
     def test_good_draft(self):

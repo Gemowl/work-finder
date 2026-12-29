@@ -353,10 +353,11 @@ def cmd_site(a):
         print(tell(access.choose(SEARCHES, site, a.pick, today(), why)))
 
 
-def reader(agent="all", chosen=True):
+def reader(agent="all", chosen=True, again=access.FRESH):
     checker = robots.Checker(agent)
     checker.access = access.Access(SEARCHES, today(), alone)
     checker.access.allowed = chosen
+    checker.access.again = again
     return checker
 
 
@@ -576,7 +577,8 @@ def cmd_quote(a):
     quote = place.get("quote")
     if not quote:
         raise Oops("у этого места нет цитаты")
-    state, why, text = page_text(reader(a.agent), place["url"])
+    checker = reader(a.agent, again=0)
+    state, why, text = page_text(checker, place["url"])
     if state != "open":
         print(f"НЕ ПРОВЕРЕНО | {place['url']} | {MARK[state]}: {why}. Пусть человек откроет страницу сам и поищет: «{quote}»")
         return 1
@@ -593,7 +595,7 @@ def cmd_draft(a):
     place = find_place(search, report.collect(search, today()), a.place)
     if not place.get("n"):
         raise Oops("это место уже в списке «не подошло»")
-    checker = reader()
+    checker = reader(again=300)  # только что открытая для quote страница
 
     def fetch(url):
         state, _, text = page_text(checker, url)

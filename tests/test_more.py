@@ -24,7 +24,7 @@ NUMBER = "+7 " + "900 123-45-67"
 
 class Closed(Base):
     def setUp(self):
-        super().setUp()
+        Base.setUp(self)
         self.answers = {A + "/robots.txt": (200, SHUT), B + "/robots.txt": (200, SHUT), A + "/jobs": (200, PAGE), B + "/jobs": (200, PAGE)}
         self.asked, self.slept = [], []
         self.rules = self.home.parent / "rules.json"
@@ -284,3 +284,53 @@ class Places(Base):
         for fine in ("+100 000 ₽", "2026-12-29", "8 000 000", "+3 500 $ в месяц"):
             self.assertEqual([], events.phones(fine))
         self.assertTrue(check.private("x.md", "%% finder %%\n", []))
+
+
+class Edges(Base):
+    setUp, opened = Closed.setUp, Closed.opened
+
+    def test_choice_is_for_this_host_only(self):
+        self.run_it("site", A, "open", "why=robots")
+        sub_ = "https://evil.board.example.org"
+        self.answers.update({sub_ + "/robots.txt": (200, SHUT), sub_ + "/jobs": (200, PAGE), A + "/go": (302, sub_ + "/jobs")})
+        self.assertEqual(1, self.run_it("read", sub_ + "/jobs", "--chosen")[0])
+        self.assertEqual(1, self.run_it("read", A + "/go", "--chosen")[0])
+        self.assertEqual([A + "/go"], self.opened())
+
+    def test_quote_looks_again(self):
+        search = self.start()
+        self.run_it("site", A, "open")
+        self.put(search, "01", "found.jsonl", {**PLACE, "url": A + "/jobs", "quote": "Тестировщик в команду"})
+        self.assertEqual(0, self.run_it("quote", ".", "1")[0])
+        self.answers[A + "/jobs"] = (200, PAGE.replace("Тестировщик", "Дизайнер"))
+        self.assertIn("ЦИТАТЫ НЕТ", self.run_it("quote", ".", "1")[1])
+
+    def test_handwritten_lines_survive(self):
+        self.home.mkdir()
+        (self.home / "closed-sites.md").write_text("hh.ru, open, 2026-12-29\n", encoding="utf-8")
+        self.assertIn("НЕ ПОНЯЛ", self.run_it("site")[1])
+        self.run_it("site", "example.org", "skip")
+        self.run_it("site", "example.net", "skip")
+        self.assertEqual(["hh.ru, open, 2026-12-29"], access.load(self.home)[1])
+
+    def test_nothing_left_for_person(self):
+        search = self.start()
+        self.run_it("site", B, "skip")
+        self.put(search, "01", "closed.jsonl", {"name": "Мимо", "url": B + "/jobs", "why": "robots", "look": "qa"})
+        md = report.to_md(*report.compose(search, report.collect(search, "2026-12-28"), report.labels(search)))
+        self.assertNotIn("прочитали всё", md)
+
+
+class Apart(Base):
+    def test_whole_words(self):
+        for q, t in (("Java", "JavaScript developer"), ("Go", "Google"), ("SQL", "MySQL")):
+            self.assertFalse(pages.alive_quote(q, t))
+        self.assertTrue(pages.alive_quote("C++", "Пишем на C++, Go."))
+
+    def test_same_title_other_city(self):
+        search = self.start()
+        one = {**PLACE, "company": "Acme", "place": "Москва"}
+        self.put(search, "01", "found.jsonl", one, {**one, "url": "https://b.example.com/2", "place": "удалённо"})
+        self.assertEqual(2, len(report.collect(search, "2026-12-28")["places"]))
+        self.put(search, "01", "found.jsonl", {**one, "url": "https://c.example.net/3"})
+        self.assertEqual(2, len(report.collect(search, "2026-12-28")["places"]))

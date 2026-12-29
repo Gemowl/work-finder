@@ -38,6 +38,8 @@ def load(home):
     book, odd = {}, []
     for line in report.text_of(Path(home) / FILE).splitlines():
         if "|" not in line:
+            if line.strip() and line not in HEAD and not line.startswith(("# ", "Не разобрано программой")):
+                odd.append(line)
             continue
         cells = [c.strip() for c in line.strip().lstrip("-* ").strip("|").split("|")]
         site = site_of(cells[0])
@@ -53,12 +55,8 @@ def load(home):
 
 
 def look_up(book, url):
-    """Выбор для адреса: сам сайт или сайт уровнем выше."""
-    parts = robots.host_of(url).removeprefix("www.").rstrip(".").split(".")
-    for i in range(len(parts) - 1):
-        if ".".join(parts[i:]) in book:
-            return book[".".join(parts[i:])]
-    return None
+    """Выбор для адреса: только для этого же имени сайта."""
+    return book.get(robots.host_of(url).removeprefix("www.").rstrip("."))
 
 
 def choose(home, site, pick, today, why=""):
@@ -80,6 +78,8 @@ class Access:
     def __init__(self, home, today, lock, sleep=time.sleep, clock=time.time):
         self.home, self.today, self.lock, self.sleep, self.clock = Path(home), today, lock, sleep, clock
         self.store = self.home / ".visits"
+
+    again = FRESH  # 0 - проверка «жива ли цитата»: только свежая страница
 
     allowed = True  # False - этот запуск выбор знает, но сам закрытое не открывает: сайт читает один назначенный чат
 
@@ -146,7 +146,7 @@ class Access:
     def chosen(self, url, choice, get, first=True):
         row = robots.entry(url, ("limits",))[1]
         saved, stop = self.take(choice["site"], url, min(MOST, int(row.get("daily", MOST))),
-                                max(PAUSE, float(row.get("pause", 0))), FRESH, first)
+                                max(PAUSE, float(row.get("pause", 0))), self.again, first)
         if stop:
             return (0, ""), stop
         if saved:
