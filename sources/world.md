@@ -30,7 +30,7 @@ Remote OK, Remotive, Jobicy, Himalayas и Arbeitnow просят ссылать�
 | Система | Ссылка | Как искать |
 |---|---|---|
 | Greenhouse | `https://boards-api.greenhouse.io/v1/boards/<фирма>/jobs` | С текстом: `?content=true`. Свежесть смотри по `first_published` |
-| Lever | `https://api.lever.co/v0/postings/<фирма>?mode=json&limit=100` | Дальше `&skip=100`. У компаний на `jobs.eu.lever.co` адрес `api.eu.lever.co` |
+| Lever | `https://api.lever.co/v0/postings/<фирма>?mode=json&limit=100` | Дальше `&skip=100`. У компаний на `jobs.eu.lever.co` адрес `api.eu.lever.co`. Адрес одной вакансии `read` сам переведёт в API |
 | Personio | `https://<фирма>.jobs.personio.de/xml?language=en` | Страница вакансии: `/job/<id>` на том же сайте |
 | Recruitee | `https://<фирма>.recruitee.com/api/offers/` | С 10 февраля 2027 года без ключа компании перестанет отвечать |
 | Breezy, Teamtailor | `https://<фирма>.breezy.hr/json`, `https://<фирма>.teamtailor.com/jobs.rss` | Описания этих адресов для программ не найдено, решает robots.txt |

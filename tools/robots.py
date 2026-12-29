@@ -226,7 +226,8 @@ def by_list(url, path=RULES):
 
 # Сайты, которые сами просят проверять одну вакансию через свой API, а не открывать её страницу.
 SINGLE = ((r"himalayas\.app(/companies/[\w%.-]+/jobs/[\w%.-]+)/?", r"https://himalayas.app/jobs/api\1"),
-          (r"jobicy\.com/jobs/(\d{1,15})(?:-[^?#]*)?/?", r"https://jobicy.com/api/jobs?jobId=\1"))
+          (r"jobicy\.com/jobs/(\d{1,15})(?:-[^?#]*)?/?", r"https://jobicy.com/api/jobs?jobId=\1"),
+          (r"jobs\.(eu\.)?lever\.co/([\w-]+/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?", r"https://api.\1lever.co/v0/postings/\2"))
 
 
 def instead(url):

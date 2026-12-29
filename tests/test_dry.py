@@ -82,3 +82,22 @@ class Through(Base):
         self.assertEqual("https://jobicy.com/api/jobs?jobId=123", robots.instead("https://jobicy.com/jobs/123-qa"))
         for other in ("https://himalayas.app/companies/acme", "https://himalayas.app/companies/../jobs/x", "https://example.org/jobs/123-qa"):
             self.assertEqual(other, robots.instead(other))
+
+    def test_quote_says_how_to_reread(self):
+        search = self.start()
+        self.run_it("site", test_more.A, "open", "why=robots")
+        self.put(search, "01", "found.jsonl", {**PLACE, "url": test_more.A + "/jobs", "quote": "Тестировщик в команду поиска"})
+        self.assertIn("--chosen", self.run_it("quote", ".", "1")[1])
+
+    def test_page_read_through_api(self):
+        self.rules.write_text(json.dumps({"closed": [{"site": "himalayas.app", "why": "x", "source": "y", "checked": "z"}],
+                                          "open": [{"site": "himalayas.app/jobs/api", "why": "x", "source": "y", "checked": "z"}]}))
+        self.answers[API] = (200, json.dumps({"job": {"description": "Требуется тестировщик"}}))
+        code, text = self.run_it("read", JOB)
+        self.assertEqual(0, code, text)
+        self.assertIn(API, text)
+        self.assertEqual([API], self.opened())
+        job = "acme/" + "-".join("a" * n for n in (8, 4, 4, 4, 12))
+        for eu in ("", "eu."):
+            self.assertEqual(f"https://api.{eu}lever.co/v0/postings/{job}", robots.instead(f"https://jobs.{eu}lever.co/{job}"))
+        self.assertEqual("https://jobs.lever.co/acme", robots.instead("https://jobs.lever.co/acme"))

@@ -366,7 +366,13 @@ def reader(agent="all", chosen=True, again=access.FRESH):
 
 def cmd_read(a):
     checker = reader(a.agent, a.chosen)
-    state, why, text = checker.page(a.url, limit=3_000_000, wait=90)
+    api = robots.instead(a.url)
+    choice = checker.access.choice(a.url) if a.chosen else None
+    if choice and choice["pick"] == "open":
+        api = a.url
+    state, why, text = checker.page(api, limit=3_000_000, wait=90)
+    if api != a.url:
+        why = f"ответ из API сайта {api}; {why}"
     if state != "open":
         choice = checker.access.choice(a.url) if state == "closed" else None
         if choice and "человек разрешил" not in why:
@@ -599,6 +605,8 @@ def cmd_quote(a):
     api = robots.instead(place["url"])
     if api != place["url"]:
         moved = f" Ответ из API сайта: {api}."
+    elif robots.CHOSEN in why:
+        moved += " Чтобы перечитать, добавь к read --chosen."
     if pages.alive_quote(quote, text):
         print(f"ЦИТАТА НА МЕСТЕ | {place['url']} | «{quote}».{moved}")
         return 0
