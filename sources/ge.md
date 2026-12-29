@@ -35,7 +35,7 @@
 | Jobs.ge | `https://jobs.ge/en/?page=1&q={слово}` | robots.txt закрывает ИИ. Вторая доска страны, смотреть первой |
 | MyJobs.ge | `https://www.myjobs.ge/ka/vacancy` | * |
 | Worknet, служба занятости | `https://worknet.moh.gov.ge/` | * |
-| HeadHunter Грузия | `https://tbilisi.headhunter.ge/search/vacancy?text={слово}` | Соглашение запрещает программы. Домен hh.ge принадлежит другому агентству |
+| HeadHunter Грузия | `https://tbilisi.headhunter.ge/search/vacancy?text={слово}&area=28` | Соглашение запрещает программы. Без `area=28` выдача из других стран. Домен hh.ge принадлежит другому агентству |
 | Карьерист, Тбилиси | `https://tbilisi.careerist.ru/search/?text={слово}&category=vacancy` | Соглашение запрещает программы. Вакансии по-русски |
 | CSO Georgia | `https://csogeorgia.org/` | Отказывает программам. Некоммерческие организации |
 | Госзакупки | `https://tenders.procurement.gov.ge/` | Закрыт для программ |

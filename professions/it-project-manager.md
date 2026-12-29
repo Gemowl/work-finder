@@ -106,7 +106,7 @@
 | Сайт | Ссылка | Почему |
 |---|---|---|
 | LinkedIn | `https://www.linkedin.com/jobs/search/?keywords=project+manager` | robots.txt |
-| HeadHunter | `https://hh.ru/search/vacancy?text=руководитель IT проектов`, `https://tbilisi.headhunter.ge/search/vacancy?text=project manager` | соглашение запрещает программы |
+| HeadHunter | `https://hh.ru/search/vacancy?text=руководитель IT проектов`, `https://tbilisi.headhunter.ge/search/vacancy?text=project manager&area=28` | соглашение запрещает программы |
 | Jobs.ge | `https://jobs.ge/en/?q=project manager` | robots.txt |
 | StepStone | `https://www.stepstone.de/jobs/project-manager` | отказывает программам |
 | Just Join IT | `https://justjoin.it/job-offers/all-locations/pm` | условия запрещают сбор |
