@@ -18,7 +18,7 @@
 | Финляндия | Work in Finland | `https://www.workinfinland.com/en/open-jobs/` | Места для иностранцев одной страницей: `--find` |
 | Великобритания | Reed | `https://www.reed.co.uk/jobs/{слово}-jobs` | Слова через дефис: `software-tester-jobs` |
 | Великобритания | Кто может пригласить по визе | `https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers` | Список обновляют каждый рабочий день |
-| Сербия | Infostud | `https://poslovi.infostud.com/oglasi-za-posao-{слово}` | Слова через дефис, латиницей без значков |
+| Германия и соседи | Arbeitnow, API | `https://www.arbeitnow.com/api/job-board-api` | По 300 мест, `?page=2`, отбор `--find`. Только с визой: `?visa_sponsorship=true`. |
 | Сербия | Служба занятости | `https://www.nsz.gov.rs/` | |
 | Румыния | Служба занятости | `https://www.anofm.ro/locuri-de-munca-vacante/` | Еженедельные списки файлами |
 | Венгрия | Служба занятости | `https://vmp.munka.hu/` | |
@@ -38,7 +38,7 @@
 | Названия профессии на 27 языках, соседние профессии | `https://esco.ec.europa.eu/en/classification/occupation_main` |
 | Курсы | `https://europass.europa.eu/en/courses` |
 
-## Закрыто: откроет человек
+## Закрыто для программ: решает человек
 
 | Страна | Сайт | Ссылка | Почему |
 |---|---|---|---|
@@ -54,6 +54,9 @@
 | Италия | inPA, госслужба | `https://www.inpa.gov.it/bandi-e-avvisi/` | * |
 | Испания | Empléate | `https://www.empleate.gob.es/` | Не ответил |
 | Польша | Pracuj, ePraca | `https://www.pracuj.pl/praca/{слово};kw`, `https://oferty.praca.gov.pl/` | robots.txt, * |
+| Польша | Just Join IT | `https://justjoin.it/job-offers/all-locations?keyword={слово}` | Условия запрещают сбор программами. Главная доска для ИТ |
+| Сербия | HelloWorld, Infostud | `https://www.helloworld.rs/oglasi-za-posao`, `https://poslovi.infostud.com/oglasi-za-posao-{слово}` | Условия запрещают автоматическое использование. У HelloWorld разделы для ИТ: `/programiranje`, `/kategorija-qa`. У Infostud слова через дефис |
+| Армения | Staff.am, Job.am | `https://staff.am/en/jobs`, `https://job.am/` | Условия запрещают сбор программами. Раздел: `https://staff.am/en/jobs/software-development` |
 | Чехия | Jobs.cz, служба занятости | `https://www.jobs.cz/prace/?q[]={слово}`, `https://up.gov.cz/volna-mista-v-cr` | Отказывает программам, * |
 | Словакия | Profesia | `https://www.profesia.sk/praca/?search_anywhere={слово}` | Просит пройти проверку на человека |
 | Финляндия | Служба занятости | `https://tyomarkkinatori.fi/en/henkiloasiakkaat/avoimet-tyopaikat` | * |

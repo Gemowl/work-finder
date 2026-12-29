@@ -27,7 +27,7 @@
 | Реестр фирм и предпринимателей | `https://enreg.reestri.gov.ge/` |
 | Зарплаты по отраслям | `https://www.geostat.ge/en/modules/categories/39/wages` |
 
-## Закрыто: откроет человек
+## Закрыто для программ: решает человек
 
 | Сайт | Ссылка | Почему |
 |---|---|---|
@@ -35,7 +35,8 @@
 | Jobs.ge | `https://jobs.ge/en/?page=1&q={слово}` | robots.txt закрывает ИИ. Вторая доска страны, смотреть первой |
 | MyJobs.ge | `https://www.myjobs.ge/ka/vacancy` | * |
 | Worknet, служба занятости | `https://worknet.moh.gov.ge/` | * |
+| HeadHunter Грузия | `https://tbilisi.headhunter.ge/search/vacancy?text={слово}` | Соглашение запрещает программы. Домен hh.ge принадлежит другому агентству |
 | Карьерист, Тбилиси | `https://tbilisi.careerist.ru/search/?text={слово}&category=vacancy` | Соглашение запрещает программы. Вакансии по-русски |
 | CSO Georgia | `https://csogeorgia.org/` | Отказывает программам. Некоммерческие организации |
 | Госзакупки | `https://tenders.procurement.gov.ge/` | Закрыт для программ |
-| Каналы и группы | в Telegram и Facebook: «работа Тбилиси», «работа Батуми», «jobs in Tbilisi» | Здесь чаще всего ищут русскоязычных. Угаданные каналы Telegram оказались заброшены: смотри дату последней записи |
+| Каналы и группы | в Telegram и Facebook: «работа Тбилиси», «работа Батуми», «jobs in Tbilisi» | Условия Telegram запрещают сбор программами. Здесь чаще всего ищут русскоязычных. Угаданные каналы Telegram оказались заброшены: смотри дату последней записи |

@@ -12,10 +12,36 @@
   {"site": "crossover.com", "why": "условия: любые автоматические средства запрещены", "source": "https://www.crossover.com/website-terms", "checked": "2026-12-28"},
   {"site": "smartcat.com", "why": "условия: роботы без разрешения запрещены", "source": "https://www.smartcat.com/legal/terms/", "checked": "2026-12-28"},
   {"site": "impactpool.org", "why": "условия: собирать данные без разрешения нельзя", "source": "https://www.impactpool.org/about/terms_of_service", "checked": "2026-12-28"},
-  {"site": "himalayas.app", "why": "условия: роботы запрещены, для программ у сайта отдельный API", "source": "https://himalayas.app/terms", "checked": "2026-12-28"}
+  {"site": "himalayas.app", "why": "условия: роботы запрещены, для программ у сайта отдельный API", "source": "https://himalayas.app/terms", "checked": "2026-12-28"},
+  {"site": "headhunter.ge", "why": "соглашение, пункт 9.7: не допускается читать сайт скриптами и роботами", "source": "https://tbilisi.headhunter.ge/oferta", "checked": "2026-12-29"},
+  {"site": "t.me", "why": "условия Telegram: сбор данных программами запрещён", "source": "https://telegram.org/tos", "checked": "2026-12-29"},
+  {"site": "jobicy.com", "why": "условия, пункт 7.2(e): собирать данные можно только через API", "source": "https://jobicy.com/terms-and-conditions", "checked": "2026-12-29"},
+  {"site": "staff.am", "why": "условия: собирать данные программами без разрешения нельзя", "source": "https://staff.am/terms-of-use", "checked": "2026-12-29"},
+  {"site": "job.am", "why": "условия: автоматический сбор данных запрещён", "source": "https://job.am/terms", "checked": "2026-12-29"},
+  {"site": "helloworld.rs", "why": "условия: любое автоматическое использование запрещено", "source": "https://www.helloworld.rs/public/docs/uslovi-koriscenja-2024.pdf", "checked": "2026-12-29"},
+  {"site": "infostud.com", "why": "условия: любое автоматическое использование запрещено", "source": "https://nalog.infostud.com/privatnost-uslovi", "checked": "2026-12-29"},
+  {"site": "justjoin.it", "why": "условия, пункт 11.3 редакции 14.07.2026 (по стороннему пересказу; сами условия закрыты robots.txt): автоматический сбор без письменного согласия запрещён", "source": "https://ekspertodsztucznejinteligencji.pl/odpowiedzi/ile-zarabia-ekspert-od-ai", "checked": "2026-12-29"}
  ],
  "open": [
   {"site": "opendata.trudvsem.ru/api/", "why": "сайт сам описал этот адрес для программ", "source": "https://trudvsem.ru/opendata/api", "checked": "2026-12-28"},
-  {"site": "himalayas.app/jobs/api", "why": "сайт сам описал этот адрес для программ", "source": "https://himalayas.app/api", "checked": "2026-12-28"}
+  {"site": "himalayas.app/jobs/api", "why": "сайт сам описал этот адрес для программ", "source": "https://himalayas.app/api", "checked": "2026-12-28"},
+  {"site": "boards-api.greenhouse.io/v1/boards/", "why": "сайт сам описал этот адрес для программ", "source": "https://docs.greenhouse.io/job-board.html", "checked": "2026-12-29"},
+  {"site": "api.lever.co/v0/postings/", "why": "сайт сам описал этот адрес для программ", "source": "https://github.com/lever/postings-api", "checked": "2026-12-29"},
+  {"site": "api.eu.lever.co/v0/postings/", "why": "сайт сам описал этот адрес для программ", "source": "https://github.com/lever/postings-api", "checked": "2026-12-29"},
+  {"site": "*.jobs.personio.de/xml", "why": "сайт сам описал этот адрес для программ", "source": "https://developer.personio.de/docs/retrieving-open-job-positions", "checked": "2026-12-29"},
+  {"site": "jobicy.com/api/jobs", "why": "сайт сам описал этот адрес для программ", "source": "https://jobicy.com/jobs-rss-feed", "checked": "2026-12-29"},
+  {"site": "jobicy.com/api/v2/remote-jobs", "why": "сайт сам описал этот адрес для программ", "source": "https://jobicy.com/jobs-rss-feed", "checked": "2026-12-29"},
+  {"site": "remoteok.com/api", "why": "сайт сам описал этот адрес для программ", "source": "https://remoteok.com/api", "checked": "2026-12-29"},
+  {"site": "arbeitnow.com/api/job-board-api", "why": "сайт сам описал этот адрес для программ", "source": "https://www.arbeitnow.com/blog/job-board-api", "checked": "2026-12-29"},
+  {"site": "remotive.com/api/remote-jobs", "why": "сайт сам описал этот адрес для программ в своей документации", "source": "https://github.com/remotive-com/remote-jobs-api", "checked": "2026-12-29"}
+ ],
+ "limits": [
+  {"site": "remotive.com/api/remote-jobs", "daily": 4, "pause": 31, "why": "не чаще 4 раз в сутки и не чаще 2 раз в минуту", "source": "https://github.com/remotive-com/remote-jobs-api", "checked": "2026-12-29"}
+ ],
+ "credit": [
+  {"site": "remoteok.com", "name": "Remote OK"},
+  {"site": "remotive.com", "name": "Remotive"},
+  {"site": "jobicy.com", "name": "Jobicy"},
+  {"site": "arbeitnow.com", "name": "Arbeitnow"}
  ]
 }

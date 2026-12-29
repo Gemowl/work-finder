@@ -1,0 +1,15 @@
+{
+ "title": "Правило доски действует на всех её адресах",
+ "why": "У одной доски бывает несколько имён и городские поддомены. Проверка по одному написанию пропускает остальные.",
+ "input": {
+  "urls": [
+   "https://hh.ru/vacancy/1",
+   "https://spb.hh.ru/vacancy/1",
+   "https://headhunter.ge/vacancy/1",
+   "https://tbilisi.headhunter.ge/search/vacancy?text=qa"
+  ]
+ },
+ "expect": {
+  "restricted": true
+ }
+}
