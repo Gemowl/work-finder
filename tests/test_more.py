@@ -1,7 +1,9 @@
 """Выбор по закрытым сайтам, пределы частоты, новые поля мест и журнал событий."""
+import ast
 import json
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -107,6 +109,19 @@ class Closed(Base):
         (self.home / "closed-sites.md").write_text("board.example.org | открыть всё равно | вчера\n", encoding="utf-8")
         self.assertEqual(1, self.run_it("read", A + "/jobs", "--chosen")[0])
         self.assertIn("НЕ ПОНЯЛ", self.run_it("site")[1])
+
+    def test_typo_in_reason_opens_nothing(self):
+        self.home.mkdir()
+        for tail in ("logn | read", "piad | read", "robots | brouser"):  # опечатки в login, paid и browser
+            (self.home / "closed-sites.md").write_text(f"- board.example.org | open | 2026-12-28 | {tail}\n", encoding="utf-8")
+            self.assertEqual(1, self.run_it("read", A + "/jobs", "--chosen")[0], tail)
+            self.assertIn("НЕ ПОНЯЛ", self.run_it("site")[1], tail)
+        self.assertEqual([], self.opened())
+        self.assertIn("браузер", self.run_it("site", A, "open", "why=login")[1])
+        self.assertEqual([], access.load(self.home)[1])  # выбор записан заново, строка с опечаткой ушла
+        for tail in ("- | read", " | read"):  # причины нет - так пишет сама программа, это не опечатка
+            (self.home / "closed-sites.md").write_text(f"- board.example.org | open | 2026-12-28 | {tail}\n", encoding="utf-8")
+            self.assertEqual(0, self.run_it("read", A + "/jobs", "--chosen")[0], tail)
 
     def test_daily_limit_of_a_site(self):
         self.rules.write_text(json.dumps({"open": [{"site": "board.example.org/api", "why": "x", "source": "y", "checked": "z"}],
@@ -277,6 +292,50 @@ class Places(Base):
         with mock.patch.object(finder, "alive", lambda pid: False), finder.alone(search, wait=0.1):
             self.assertIn(str(os.getpid()), (search / "topics.lock").read_text())
         self.assertTrue(finder.alive(os.getpid()))
+
+    def test_old_lock_of_live_command_is_watched_first(self):
+        search = self.start()
+        lock, mine = search / "topics.lock", f"{os.getpid()} live"
+        lock.write_text(mine)
+        os.utime(lock, (time.time() - 700, time.time() - 700))
+        with self.assertRaises(finder.Oops):  # команда жива, например уснула вместе с компьютером: сразу замок не снимаем
+            with finder.alone(search, wait=0.2, watch=5):
+                pass
+        self.assertEqual(mine, lock.read_text())
+        with finder.alone(search, wait=5, watch=0.1):  # замок так и не изменился: номер достался другой программе
+            self.assertNotEqual(mine, lock.read_text())
+        self.assertFalse(lock.exists())
+
+    def test_one_command_at_a_time_breaks_a_lock(self):
+        search = self.start()
+        lock, guard = search / "topics.lock", search / "topics.lock.break"
+        lock.write_text("1 old")
+        self.assertFalse(finder.take_over(lock, "2 other"))  # замок уже чужой и новый
+        guard.write_text("")
+        self.assertFalse(finder.take_over(lock, "1 old"))  # прямо сейчас его снимает другая команда
+        self.assertTrue(lock.exists() and guard.exists())
+        os.utime(guard, (time.time() - 60, time.time() - 60))
+        self.assertFalse(finder.take_over(lock, "1 old"))  # та команда упала: её метку убираем
+        self.assertFalse(guard.exists())
+        self.assertTrue(finder.take_over(lock, "1 old"))
+        self.assertFalse(lock.exists() or guard.exists())
+
+    def test_bad_journal_lines_are_named(self):
+        search = self.start()
+        good = {"id": "e1", "event": "sent", "date": "2026-12-28", "url": PLACE["url"]}
+        rows = [good, {**good, "id": "e2", "event": "выдумка"}, {**good, "id": "e3", "date": "вчера"}, {**good, "id": "e4", "url": 5},
+                {**good, "id": "e5", "next": "скоро"}, {**good, "id": ""}, {**good, "id": "e7", "event": ["sent"]}, [1, 2]]
+        text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows) + "не JSON\n"
+        (search / "events.jsonl").write_text(text, encoding="utf-8")
+        history, bad = events.load(search)
+        self.assertEqual(["e1"], [e["id"] for e in history])
+        self.assertEqual([f"events.jsonl, строка {n}: неверное событие" for n in range(2, 10)], bad)
+
+    def test_checks_do_not_rely_on_assert(self):
+        """С ключом -O Python выбрасывает assert: проверка, написанная через него, молча исчезает."""
+        for path in sorted([*(ROOT / "tools").glob("*.py"), *(ROOT / "scripts").glob("*.py")]):
+            found = [n.lineno for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.Assert)]
+            self.assertEqual([], found, path.name)
 
     def test_repo_check_finds_phones_and_cards(self):
         self.assertTrue(check.private("a.md", "звоните " + NUMBER, []))

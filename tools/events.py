@@ -57,6 +57,12 @@ def valid(day):
         return False
 
 
+def sound(e):
+    """Событие читается: известное название, дата, адрес места и срок, если он назван."""
+    return (isinstance(e.get("event"), str) and e["event"] in NAMES and valid(e.get("date")) and isinstance(e.get("url"), str)
+            and (not e.get("next") or valid(e["next"])))
+
+
 def load(search):
     """([действующие события по порядку дат], [ошибки])."""
     path = Path(search) / FILE
@@ -68,16 +74,17 @@ def load(search):
             continue
         try:
             e = json.loads(line)
-            assert isinstance(e, dict) and e.get("id")
-            if e.get("event") == "undo":
-                gone.add(str(e.get("undo")))
-                continue
-            assert e.get("event") in NAMES and valid(e.get("date")) and isinstance(e.get("url"), str)
-            assert not e.get("next") or valid(e["next"])
-        except (ValueError, AssertionError):
+        except ValueError:
+            e = None
+        # проверки обычным условием, не assert: с ключом -O Python выбрасывает assert, и неверная строка прошла бы в журнал
+        if not isinstance(e, dict) or not e.get("id"):
             bad.append(f"{FILE}, строка {n}: неверное событие")
-            continue
-        rows.append({k: ("" if v is None else str(v) if k != "id" else v) for k, v in e.items()})
+        elif e.get("event") == "undo":
+            gone.add(str(e.get("undo")))
+        elif not sound(e):
+            bad.append(f"{FILE}, строка {n}: неверное событие")
+        else:
+            rows.append({k: ("" if v is None else str(v) if k != "id" else v) for k, v in e.items()})
     rows = [e for e in rows if str(e["id"]) not in gone]
     return sorted(rows, key=lambda e: e["date"]), bad
 

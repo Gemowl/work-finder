@@ -33,6 +33,10 @@ def site_of(text):
     return host
 
 
+def cells_of(line):
+    return [c.strip() for c in line.strip().lstrip("-* ").strip("|").split("|")]
+
+
 def load(home):
     """({сайт: выбор}, [строки, которые программа не поняла])."""
     book, odd = {}, []
@@ -41,10 +45,12 @@ def load(home):
             if line.strip() and line not in HEAD and not line.startswith(("# ", "Не разобрано программой")):
                 odd.append(line)
             continue
-        cells = [c.strip() for c in line.strip().lstrip("-* ").strip("|").split("|")]
+        cells = cells_of(line)
         site = site_of(cells[0])
-        if len(cells) == 5 and site and cells[1] in PICKS and report.is_date(cells[2]):
-            why = cells[3] if cells[3] in report.WHY else ""
+        # незнакомая причина или способ чтения - опечатка: по ней не решить, кому читать сайт, поэтому строка не принята
+        clear = len(cells) == 5 and cells[3] in ("", "-", *report.WHY) and cells[4] in VIAS
+        if clear and site and cells[1] in PICKS and report.is_date(cells[2]):
+            why = cells[3].strip("-")
             via = "browser" if cells[4] == "browser" or why in BROWSER_ONLY else "read"
             if why in NEVER and cells[1] == "open":
                 cells[1] = "self"
@@ -61,6 +67,7 @@ def look_up(book, url):
 
 def choose(home, site, pick, today, why=""):
     book, odd = load(home)
+    odd = [line for line in odd if site_of(cells_of(line)[0]) != site]  # выбор записан заново: непонятая строка о нём не нужна
     why = why or book.get(site, {}).get("why", "")
     via = "browser" if why in BROWSER_ONLY else "read"
     book[site] = {"site": site, "pick": pick, "date": today, "why": why, "via": via}

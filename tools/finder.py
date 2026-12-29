@@ -107,28 +107,55 @@ def owner(lock):
         return None
 
 
+def take_over(lock, held):
+    """Снять замок упавшей команды. Снимает одна команда за раз: иначе вторая сняла бы уже новый замок первой."""
+    guard = lock.with_name(lock.name + ".break")
+    try:
+        os.close(os.open(guard, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except OSError:
+        with contextlib.suppress(OSError):
+            if time.time() - guard.stat().st_mtime > 10:  # та команда сама упала посреди снятия
+                guard.unlink()
+        return False
+    try:
+        if owner(lock) != held:
+            return False
+        lock.unlink()
+        return True
+    except OSError:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            guard.unlink()
+
+
 @contextlib.contextmanager
-def alone(search, wait=30.0):
+def alone(search, wait=30.0, watch=15.0):
     """Записи правит одна команда за раз: агент запускает их пачкой. Замок живой команды ждём, упавшей - снимаем."""
     lock = search / "topics.lock"
     me = f"{os.getpid()} {os.urandom(6).hex()}"
     end = time.monotonic() + wait
+    seen, since = None, 0.0  # какой замок перед нами и с какого момента он не менялся
     while True:
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
         except (FileExistsError, PermissionError):
-            held = owner(lock)
+            held, now = owner(lock), time.monotonic()
+            if held != seen:
+                seen, since = held, now
             if held is not None:
                 pid = int(held.split()[0]) if held[:1].isdigit() and held.split()[0].isdigit() else 0
                 with contextlib.suppress(OSError):
                     age = time.time() - lock.stat().st_mtime
-                    # пустой замок: команда прежней версии или обрыв посреди записи; номер процесса со временем достаётся другой
-                    if (pid and not alive(pid)) or (not pid and age > 10) or age > 600:
-                        if owner(lock) == held:
-                            lock.unlink()
-                            continue
-            if time.monotonic() > end:
+                    # пустой замок: команда прежней версии или обрыв посреди записи
+                    dead = (pid and not alive(pid)) or (not pid and age > 10)
+                    # Номер процесса со временем достаётся другой программе, поэтому старый замок с живым номером тоже снимаем.
+                    # Но сначала наблюдаем за ним: команда, уснувшая вместе с компьютером, за это время допишет и снимет его сама
+                    stuck = age > 600 and now - since >= watch
+                    if (dead or stuck) and take_over(lock, held):
+                        continue
+            if now > end:
                 raise Oops(f"папку заняла другая команда, повтори через минуту ({lock})")
             time.sleep(0.05)
     try:
