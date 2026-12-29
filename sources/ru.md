@@ -6,9 +6,9 @@
 
 | Сайт | Ссылка | Что там и как искать |
 |---|---|---|
-| Работа России, открытые данные | `https://opendata.trudvsem.ru/api/v1/vacancies?text={слово}&limit=50&offset=0` | Государственная база, все профессии: «водитель мусоровоза» 92, «нейрохирург» 834. Отвечает 15-75 секунд. Один регион: `/vacancies/region/63?text=…`, номер из двух цифр. С жильём: `&accommodation=true`. `offset` - номер страницы с нуля. `salary_min` часто оклад без надбавок. Ссылка для человека в `vac_url` |
+| Работа России, открытые данные | `https://opendata.trudvsem.ru/api/v1/vacancies?text={слово}&limit=50&offset=0` | Государственная база, все профессии: «тестировщик» 74 (29.12.2026), «нейрохирург» 834. Отвечает 15-75 секунд. Один регион: `/vacancies/region/63?text=…`, номер из двух цифр. С жильём: `&accommodation=true`. `offset` - номер страницы с нуля. `salary_min` часто оклад без надбавок. Ссылка для человека в `vac_url` |
 | ФарПост | `https://www.farpost.ru/rabota/vacansii/?query={слово}` | Дальний Восток и Сибирь, рабочие профессии; слева счётчики по точным названиям |
-| SuperJob | `https://www.superjob.ru/vakansii/voditel-musorovoza.html` | Открыты страницы профессий, название латиницей через дефис; без города показывает Москву, город в начале адреса: `https://samara.superjob.ru/vakansii/…`. Поиск по словам закрыт |
+| SuperJob | `https://www.superjob.ru/vakansii/testirovschik.html` | Открыты страницы профессий, название латиницей через дефис; без города показывает Москву, город в начале адреса: `https://samara.superjob.ru/vakansii/…`. Поиск по словам закрыт |
 | ВахтаФорум | `https://vahtaforum.ru/vakansii` | Вахта: производство, склады, стройка. Есть разделы `/professii` и `/goroda` |
 | Хабр Карьера | `https://career.habr.com/vacancies?q={слово}&type=all` | ИТ, аналитика, дизайн, поддержка. То же лентой: `/vacancies/rss?q=…` |
 | getmatch | `https://getmatch.ru/vacancies` | ИТ, зарплаты указаны. Фильтра в адресе нет |

@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 import finder  # noqa: E402
 import report  # noqa: E402
 
-PLACE = {"name": "Водитель", "url": "https://example.org/1", "kind": "job", "what": "Вывоз отходов", "fit": "yes",
-         "checked": "2026-12-28", "quote": "Требуется водитель"}
+PLACE = {"name": "Тестировщик", "url": "https://example.org/1", "kind": "job", "what": "Проверка сайтов", "fit": "yes",
+         "checked": "2026-12-28", "quote": "Требуется тестировщик"}
 
 
 class Base(unittest.TestCase):
@@ -39,7 +39,7 @@ class Base(unittest.TestCase):
 
     def start(self, *names):
         """Поиск с темами; возвращает его папку."""
-        self.run_it("new", "Водитель мусоровоза: Самара")
+        self.run_it("new", "Тестировщик сайтов: Самара")
         for name in names or ("Вакансии",):
             self.run_it("topic", ".", name)
         return next(self.home.iterdir())
@@ -55,16 +55,16 @@ class Base(unittest.TestCase):
 class Commands(Base):
     def test_new_topic_and_list(self):
         search = self.start("Вакансии в городе", "Допуски")
-        self.assertEqual("2026-12-28-voditel-musorovoza-samara", search.name)
+        self.assertEqual("2026-12-28-testirovschik-saytov-samara", search.name)
         for name in ("profile.md", "log.md"):
             text = (search / name).read_text(encoding="utf-8")
-            self.assertIn("Водитель мусоровоза: Самара", text)
+            self.assertIn("Тестировщик сайтов: Самара", text)
             self.assertNotIn("{{", text)
         task = (search / "topics" / "01-vakansii-v-gorode" / "task.md").read_text(encoding="utf-8")
         self.assertIn("Тема 01. Вакансии в городе", task)
         self.assertNotIn("{{", task)
         self.assertIn("тем 2, не закончено 2 | отчёта нет", self.run_it("list")[1])
-        self.run_it("new", "Водитель мусоровоза: Самара")
+        self.run_it("new", "Тестировщик сайтов: Самара")
         self.assertEqual(2, len(list(self.home.iterdir())))
         self.assertEqual(2, self.run_it("status", ".")[0])
 
@@ -99,8 +99,8 @@ class Commands(Base):
 
     def test_question_waits_until_answered(self):
         search = self.start()
-        folder = self.put(search, "01", "questions.jsonl", {"id": "q1", "q": "Есть категория С?", "options": ["да", "нет"]})
-        self.assertIn("ВОПРОС 01/q1: Есть категория С? [да | нет]", self.run_it("status", ".")[1])
+        folder = self.put(search, "01", "questions.jsonl", {"id": "q1", "q": "Есть опыт с API?", "options": ["да", "нет"]})
+        self.assertIn("ВОПРОС 01/q1: Есть опыт с API? [да | нет]", self.run_it("status", ".")[1])
         self.assertEqual(2, self.run_it("answer", ".", "01", "q2", "да")[0])
         self.assertEqual(0, self.run_it("answer", ".", "01", "q1", "да, с 2015 года")[0])
         self.assertNotIn("ВОПРОС", self.run_it("status", ".")[1])
@@ -127,7 +127,7 @@ class Commands(Base):
     def test_broken_search_does_not_hide_others(self):
         topics = self.start() / "topics.json"
         topics.write_bytes(b"\xef\xbb\xbf" + topics.read_bytes())
-        self.assertIn("Водитель", self.run_it("list")[1])
+        self.assertIn("Тестировщик", self.run_it("list")[1])
         topics.write_text("", encoding="utf-8")
         self.run_it("new", "Повар \udcff")
         text = self.run_it("list")[1]
@@ -153,25 +153,25 @@ class Report(Base):
         search = self.start("Вакансии", "Работодатели")
         self.put(search, "01", "found.jsonl",
                  {**PLACE, "rank": 2, "pay": "100 000 ₽ в месяц", "deadline": "2027-01-15", "contact": "job@example.org"},
-                 {**PLACE, "name": "Грузчик <&>", "url": "https://example.org/2?utm_source=x", "rank": 1},
+                 {**PLACE, "name": "Аналитик <&>", "url": "https://example.org/2?utm_source=x", "rank": 1},
                  {**PLACE, "name": "Поздно", "url": "https://example.org/3", "deadline": "2026-01-01"},
-                 {**PLACE, "name": "Не то", "url": "https://example.org/4", "fit": "no", "why": "нужна категория D"})
+                 {**PLACE, "name": "Не то", "url": "https://example.org/4", "fit": "no", "why": "нужны автотесты"})
         self.put(search, "02", "found.jsonl", {**PLACE, "url": "http://www.example.org/1/", "rank": 1, "fits": "рядом с домом"},
-                 {**PLACE, "name": "Автобаза", "url": "https://base.example.org/", "kind": "employer"})
-        self.put(search, "02", "facts.jsonl", {"section": "permit", "text": "Нужна категория C", "url": "https://gov.example.org/c",
+                 {**PLACE, "name": "Студия", "url": "https://base.example.org/", "kind": "employer"})
+        self.put(search, "02", "facts.jsonl", {"section": "permit", "text": "Нужен статус самозанятого", "url": "https://gov.example.org/c",
                                                "source": "Госуслуги", "checked": "2026-12-28"})
-        self.put(search, "01", "sources.jsonl", {"name": "Доска", "url": "https://board.example.org", "looked": "водитель",
+        self.put(search, "01", "sources.jsonl", {"name": "Доска", "url": "https://board.example.org", "looked": "тестировщик",
                                                  "count": 3, "date": "2026-12-28", "again": "раз в неделю"})
         self.put(search, "01", "closed.jsonl",
-                 {"name": "Вторая", "url": "https://b.org", "why": "login", "look": "водитель", "rank": 2},
-                 {"name": "Первая", "url": "https://a.org/s?q=водитель", "why": "robots", "look": "водитель С", "rank": 1})
+                 {"name": "Вторая", "url": "https://b.org", "why": "login", "look": "тестировщик", "rank": 2},
+                 {"name": "Первая", "url": "https://a.org/s?q=тестировщик", "why": "robots", "look": "тестировщик API", "rank": 1})
         (search / "summary.md").write_text("Мест **хватает**.\n\n- раз\n- два\n", encoding="utf-8")
         (search / "start.md").write_text("1. Написать в № 1.\n2. Позвонить, № 99.\n", encoding="utf-8")
         return search
 
     def test_collect_merges_and_drops_expired(self):
         data = report.collect(self.full(), "2026-12-28")
-        self.assertEqual(["Водитель", "Грузчик <&>", "Автобаза"], [p["name"] for p in data["places"]])
+        self.assertEqual(["Тестировщик", "Аналитик <&>", "Студия"], [p["name"] for p in data["places"]])
         self.assertEqual([1, 2, 3], [p["n"] for p in data["places"]])
         first = data["places"][0]
         self.assertEqual((["01", "02"], "рядом с домом", "100 000 ₽ в месяц"), (first["topics"], first["fits"], first["pay"]))
@@ -187,7 +187,7 @@ class Report(Base):
         folder = self.put(search, "01", "found.jsonl", {**PLACE, "pay": "100 000 ₽"})
         gone = json.dumps({**PLACE, "fit": "no", "why": "вакансию сняли"}, ensure_ascii=False)
         (folder / "found-2.jsonl").write_text(gone, encoding="utf-8")
-        self.assertEqual(({}, ["Водитель"]), self.names(search))
+        self.assertEqual(({}, ["Тестировщик"]), self.names(search))
         (folder / "found-10.jsonl").write_text(json.dumps(PLACE, ensure_ascii=False), encoding="utf-8")
         place = report.collect(search, "2026-12-28")["places"][0]
         self.assertEqual(("100 000 ₽", None), (place["pay"], place.get("why")))
@@ -196,13 +196,13 @@ class Report(Base):
         search = self.start("Первая", "Вторая")
         self.put(search, "01", "found.jsonl", PLACE)
         self.put(search, "02", "found.jsonl", {**PLACE, "fit": "no", "why": "просят деньги за форму"})
-        self.assertEqual({"Водитель": 1}, self.names(search)[0])
-        self.assertIn("№ 1 Водитель: другая тема его отвергла (просят деньги за форму)", self.run_it("report", ".")[1])
+        self.assertEqual({"Тестировщик": 1}, self.names(search)[0])
+        self.assertIn("№ 1 Тестировщик: другая тема его отвергла (просят деньги за форму)", self.run_it("report", ".")[1])
 
     def test_prolonged_place_comes_back(self):
         search = self.start("Первая", "Вторая")
         self.put(search, "01", "found.jsonl", {**PLACE, "deadline": "2026-12-20"})
-        self.assertEqual(({}, ["Водитель"]), self.names(search))
+        self.assertEqual(({}, ["Тестировщик"]), self.names(search))
         self.put(search, "02", "found.jsonl", {**PLACE, "deadline": "2027-02-15"})
         place = report.collect(search, "2026-12-28")["places"][0]
         self.assertEqual(("2027-02-15", None, None), (place["deadline"], place.get("late"), place.get("against")))
@@ -216,9 +216,9 @@ class Report(Base):
     def test_number_of_rejected_place_is_not_reused(self):
         search = self.start()
         folder = self.put(search, "01", "found.jsonl", PLACE)
-        self.assertEqual({"Водитель": 1}, self.names(search)[0])
-        self.put(search, "01", "found.jsonl", {**PLACE, "fit": "no", "why": "сняли"}, {**PLACE, "name": "Грузчик"})
-        self.assertEqual({"Грузчик": 2}, self.names(search)[0])
+        self.assertEqual({"Тестировщик": 1}, self.names(search)[0])
+        self.put(search, "01", "found.jsonl", {**PLACE, "fit": "no", "why": "сняли"}, {**PLACE, "name": "Аналитик"})
+        self.assertEqual({"Аналитик": 2}, self.names(search)[0])
         numbers = search / "numbers.json"
         numbers.write_text("[", encoding="utf-8")
         code, text = self.run_it("report", ".")
@@ -228,20 +228,20 @@ class Report(Base):
 
     def test_odd_values_do_not_stop_report(self):
         search = self.start()
-        self.put(search, "01", "found.jsonl", {**PLACE, "rank": "1", "pay": 100000, "what": ["вывоз", "мойка"], "contact": {"телефон": "на странице"}},
+        self.put(search, "01", "found.jsonl", {**PLACE, "rank": "1", "pay": 100000, "what": ["сайт", "приложение"], "contact": {"телефон": "на странице"}},
                  {**PLACE, "url": "https://[example.org/1"}, {**PLACE, "url": ["https://example.org/5"], "rank": 7, "kind": ["job"]},
                  '{"name": "Половина \\ud83d", "url": "https://example.org/6", "kind": "job", "what": "x", "fit": "yes", '
                  '"quote": "y", "checked": "2026-12-28", "deadline": 20270101}')
         self.put(search, "01", "closed.jsonl", {"name": "а", "url": "https://a.org", "why": "robots", "look": "x", "rank": "1"},
                  {"name": "б", "url": "https://b.org", "why": "robots", "look": 5, "rank": 2})
         self.put(search, "01", "facts.jsonl", {"section": "permit", "text": "Справка № 1-В/у", "url": "https://example.org/f",
-                                               "source": ["Минтранс", "ГИБДД"], "checked": "2026-12-28"})
+                                               "source": ["Минтруд", "ФНС"], "checked": "2026-12-28"})
         code, text = self.run_it("check", ".")
         for part in ("строка 2: url", "строка 3: rank", "строка 4: deadline"):
             self.assertIn(part, text)
         self.assertEqual(0, self.run_it("report", ".")[0])
         md = next(search.glob("Поиск*.md")).read_text(encoding="utf-8")
-        for part in ("вывоз, мойка", "100000", "[Минтранс, ГИБДД](", "Справка № 1-В/у", "Половина", "телефон: на странице"):
+        for part in ("сайт, приложение", "100000", "[Минтруд, ФНС](", "Справка № 1-В/у", "Половина", "телефон: на странице"):
             self.assertIn(part, md)
 
     def test_only_real_links(self):
@@ -278,9 +278,9 @@ class Report(Base):
         report.collect(search, "2026-12-28")
         self.put(search, "01", "found.jsonl", {**PLACE, "name": "Самое срочное", "url": "https://new.example.org/", "rank": 1})
         folder = next((search / "topics").glob("02-*")) / "found.jsonl"
-        folder.write_text(folder.read_text(encoding="utf-8").replace("Автобаза", "Автобаза № 5"), encoding="utf-8")
+        folder.write_text(folder.read_text(encoding="utf-8").replace("Студия", "Студия № 5"), encoding="utf-8")
         numbers = {p["name"]: p["n"] for p in report.collect(search, "2026-12-28")["places"]}
-        self.assertEqual({"Водитель": 1, "Грузчик <&>": 2, "Автобаза № 5": 3, "Самое срочное": 4}, numbers)
+        self.assertEqual({"Тестировщик": 1, "Аналитик <&>": 2, "Студия № 5": 3, "Самое срочное": 4}, numbers)
 
     def test_one_page_with_many_places(self):
         search = self.start()
@@ -307,7 +307,7 @@ class Report(Base):
         self.assertEqual(heads, re.findall(r'<h2 id="s\d+">([^<]+)</h2>', page))
         self.assertIn('<a href="#n1">№\u00a01</a>', page)
         self.assertIn('id="n1"', page)
-        self.assertIn("Грузчик &lt;&amp;&gt;", page)
+        self.assertIn("Аналитик &lt;&amp;&gt;", page)
 
     def test_docx_is_well_formed(self):
         search = self.full()
@@ -320,7 +320,7 @@ class Report(Base):
         doc, rels = parts["word/document.xml"], parts["word/_rels/document.xml.rels"]
         self.assertEqual(set(re.findall(r'r:id="(\w+)"', doc)), set(re.findall(r'Id="(rId\d{2,})"', rels)))
         self.assertLessEqual(set(re.findall(r'w:anchor="(\w+)"', doc)), set(re.findall(r'w:name="(\w+)"/>', doc)))
-        self.assertIn("https://a.org/s?q=%D0%B2%D0%BE%D0%B4", rels)
+        self.assertIn("https://a.org/s?q=%D1%82%D0%B5%D1%81", rels)
         used = set(re.findall(r'<w:numId w:val="(\d+)"', doc))
         self.assertLessEqual(used, set(re.findall(r'<w:num w:numId="(\d+)"', parts["word/numbering.xml"])))
         styles = set(re.findall(r'w:styleId="(\w+)"', parts["word/styles.xml"]))

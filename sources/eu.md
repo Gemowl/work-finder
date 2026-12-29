@@ -16,7 +16,7 @@
 | Швеция | Служба занятости, API | `https://jobsearch.api.jobtechdev.se/search?q={слово}&limit=50` | Все места службы, по-шведски; сайт Platsbanken * |
 | Норвегия | NAV | `https://arbeidsplassen.nav.no/stillinger?q={слово}` | По-норвежски |
 | Финляндия | Work in Finland | `https://www.workinfinland.com/en/open-jobs/` | Места для иностранцев одной страницей: `--find` |
-| Великобритания | Reed | `https://www.reed.co.uk/jobs/{слово}-jobs` | Слова через дефис: `refuse-driver-jobs` |
+| Великобритания | Reed | `https://www.reed.co.uk/jobs/{слово}-jobs` | Слова через дефис: `software-tester-jobs` |
 | Великобритания | NHS, вся медицина | `https://www.jobs.nhs.uk/candidate/search/results?keyword={слово}&language=en` | В объявлении сказано, дают ли визу |
 | Великобритания | Университеты | `https://www.jobs.ac.uk/search/?keywords={слово}` | Наука и преподавание, есть и другие страны |
 | Великобритания | Кто может пригласить по визе | `https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers` | Список обновляют каждый рабочий день |

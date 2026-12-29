@@ -22,7 +22,7 @@ class Rules(unittest.TestCase):
         self.assertTrue(robots.allowed([("disallow", "")], "/anything"))
 
     def test_wildcard_and_end_mark(self):
-        self.assertFalse(robots.allowed([("disallow", "/*?q=")], "/search?q=driver"))
+        self.assertFalse(robots.allowed([("disallow", "/*?q=")], "/search?q=tester"))
         self.assertTrue(robots.allowed([("disallow", "/*.pdf$")], "/a.pdf?x=1"))
         self.assertFalse(robots.allowed([("disallow", "/*.pdf$")], "/a.pdf"))
 
@@ -161,7 +161,7 @@ class Net(unittest.TestCase):
         class Site(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 code, head, body = {
-                    "/packed": (200, {"Content-Encoding": "gzip"}, gzip.compress("Водитель".encode())),
+                    "/packed": (200, {"Content-Encoding": "gzip"}, gzip.compress("Тестировщик".encode())),
                     "/strange": (200, {"Content-Encoding": "br"}, b"???"),
                     "/long": (200, {}, b"a" * 50),
                     "/moved": (308, {"Location": "/новое".encode().decode("latin-1")}, b""),
@@ -189,7 +189,7 @@ class Net(unittest.TestCase):
         cls.server.server_close()
 
     def test_answers(self):
-        self.assertEqual((200, "Водитель"), robots.fetch(self.home + "/packed"))
+        self.assertEqual((200, "Тестировщик"), robots.fetch(self.home + "/packed"))
         self.assertEqual(0, robots.fetch(self.home + "/strange")[0])
         self.assertEqual((200, "a" * 50), robots.fetch(self.home + "/long", limit=50))
         self.assertEqual((200, "a" * 20 + robots.CUT), robots.fetch(self.home + "/long", limit=20))
@@ -202,11 +202,11 @@ class Net(unittest.TestCase):
 
 class Addresses(unittest.TestCase):
     def test_page_encoding(self):
-        page = '<html><meta http-equiv="Content-Type" content="text/html; charset=windows-1251"><p>Водитель</p>'
-        self.assertIn("Водитель", robots.decode(page.encode("cp1251")))
-        self.assertIn("Водитель", robots.decode("Водитель".encode("cp1251"), "text/html; charset=windows-1251"))
-        self.assertIn("Водитель", robots.decode("Водитель".encode(), "text/html"))
-        self.assertIn("Водитель", robots.decode("Водитель".encode(), "text/html; charset=чушь"))
+        page = '<html><meta http-equiv="Content-Type" content="text/html; charset=windows-1251"><p>Тестировщик</p>'
+        self.assertIn("Тестировщик", robots.decode(page.encode("cp1251")))
+        self.assertIn("Тестировщик", robots.decode("Тестировщик".encode("cp1251"), "text/html; charset=windows-1251"))
+        self.assertIn("Тестировщик", robots.decode("Тестировщик".encode(), "text/html"))
+        self.assertIn("Тестировщик", robots.decode("Тестировщик".encode(), "text/html; charset=чушь"))
 
     def test_cyrillic_address(self):
         self.assertEqual("https://xn--e1afmkfd.xn--p1ai/%D0%B0?q=%D0%B1", robots.ascii_url("https://пример.рф/а?q=б"))

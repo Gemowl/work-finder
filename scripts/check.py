@@ -25,7 +25,7 @@ RULES = {
     "webhook": r"https?://\S*(?:webhook|hooks)/\S+",
 }
 PUBLIC_IDS = "data.europa.eu/esco/occupation/"
-WORDS = {"ru.md": "водитель", "ge.md": "driver", "eu.md": "driver", "world.md": "driver"}
+WORDS = {"ru.md": "тестировщик", "ge.md": "tester", "eu.md": "tester", "world.md": "tester"}
 
 
 def files():

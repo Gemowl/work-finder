@@ -11,12 +11,12 @@
 
 | Сайт | Ссылка | Что там и как искать |
 |---|---|---|
-| HR.ge | `https://www.hr.ge/en/search-posting?q={слово}` | Главная доска, ищет по-английски и по-грузински: «driver» 77. На русском ничего не найдёт |
+| HR.ge | `https://www.hr.ge/en/search-posting?q={слово}` | Главная доска, ищет по-английски и по-грузински: «developer» 116, «tester» 2 (29.12.2026). На русском ничего не найдёт |
 | Госслужба | `https://vacancy.hr.gov.ge/` | Все конкурсы министерств, школ, муниципалитетов одной страницей, по-грузински: `read … --find <слово>` |
 | Awork | `https://awork.ge/` | Свежие места одной страницей: торговля, склад, обслуживание. Русскоязычных тоже ищут |
 | CV.ge | `https://www.cv.ge/` | Объявления со ссылками `/announcement/…`; фильтра в адресе нет |
 | SS.ge Работа | `https://jobs.ss.ge/ka/l?withoutCV=true` | Рабочие профессии и подработка, по-грузински |
-| SuperJob.ge | `https://superjob.ge/?s={слово}` | Небольшая; водители - `/job-category/mdzgholi/` |
+| SuperJob.ge | `https://superjob.ge/?s={слово}` | Небольшая; ИТ - `/job-category/it/` |
 | Expat Hub | `https://expathub.ge/jobs-in-tbilisi-for-foreigners/` | Обзор: где берут иностранцев |
 | ООН в Грузии | `https://georgia.un.org/en/jobs` | Мало, но официально и в долларах |
 

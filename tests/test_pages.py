@@ -13,21 +13,21 @@ import pages  # noqa: E402
 URL = "https://example.org/jobs?q=a"
 PAGE = """<html><head><title>Работа</title><style>p{}</style></head><body><script>var x = '<p>нет</p>';</script>
 <!-- <p>черновик</p> -->
-<ul><li><a href="/job/1#top">Водитель <b>мусоровоза</b></a></li><li>Самара</li><li>100&nbsp;000 &#8381;</li>
+<ul><li><a href="/job/1#top">Тестировщик <b>сайтов</b></a></li><li>Самара</li><li>100&nbsp;000 &#8381;</li>
 <li><a href='https://other.example.net/2'>Слесарь</a></li><li><a href="mailto:a@example.org">Почта</a></li></ul></body></html>"""
 
 
 class Reading(unittest.TestCase):
     def test_text_keeps_lines_and_drops_scripts(self):
-        self.assertEqual(["Работа", "Водитель мусоровоза", "Самара", "100 000 ₽", "Слесарь", "Почта"],
+        self.assertEqual(["Работа", "Тестировщик сайтов", "Самара", "100 000 ₽", "Слесарь", "Почта"],
                          pages.read(PAGE, URL))
 
     def test_find_shows_neighbours(self):
-        self.assertEqual(["Работа", "Водитель мусоровоза", "Самара", "100 000 ₽"], pages.read(PAGE, URL, find="МУСОРОВОЗ"))
+        self.assertEqual(["Работа", "Тестировщик сайтов", "Самара", "100 000 ₽"], pages.read(PAGE, URL, find="САЙТОВ"))
         self.assertEqual([], pages.read(PAGE, URL, find="хирург"))
 
     def test_links_are_full(self):
-        self.assertEqual(["Водитель мусоровоза | https://example.org/job/1", "Слесарь | https://other.example.net/2"],
+        self.assertEqual(["Тестировщик сайтов | https://example.org/job/1", "Слесарь | https://other.example.net/2"],
                          pages.read(PAGE, URL, only_links=True))
         page = '<html><base href="/careers/"><a href="s?text=a&region=77&amp;section=3">Поиск</a></html>'
         self.assertEqual(["Поиск | https://example.org/careers/s?text=a&region=77&section=3"], pages.read(page, URL, only_links=True))
@@ -36,13 +36,13 @@ class Reading(unittest.TestCase):
         self.assertEqual(["Возраст < 45 лет, стаж > 3 лет"], pages.read("<p>Возраст &lt; 45 лет, стаж &gt; 3 лет</p>", URL))
 
     def test_plain_table_keeps_rows(self):
-        text = "город;вакансия\nСамара;водитель\nКазань;слесарь\nУфа;повар\nПермь;сторож\nОмск;врач\n"
+        text = "город;вакансия\nСамара;тестировщик\nКазань;слесарь\nУфа;повар\nПермь;сторож\nОмск;врач\n"
         self.assertEqual(6, len(pages.read(text, URL)))
         self.assertEqual(["Уфа;повар", "Пермь;сторож", "Омск;врач"], pages.read(text, URL, find="врач"))
 
     def test_json_one_record_a_line(self):
         data = {"total": {"value": 2}, "facets": [{"n": n} for n in range(5)],
-                "hits": [{"name": "Водитель", "text": "<p>Вывоз&nbsp;" + "а" * 900 + "</p>", "empty": None},
+                "hits": [{"name": "Тестировщик", "text": "<p>Проверка&nbsp;" + "а" * 900 + "</p>", "empty": None},
                          {"name": "Хирург", "places": [{"city": "Рига"}, {"city": "Лиепая"}]}]}
         rows = pages.read(json.dumps(data), URL)
         self.assertEqual(8, len(rows))
@@ -54,10 +54,10 @@ class Reading(unittest.TestCase):
         self.assertEqual(['{"status": "ok"}'], pages.read('{"status": "ok"}', URL))
 
     def test_json_hides_nothing(self):
-        text = "Условия. " * 100 + "Нужна категория C."
-        job = {"title": "Водитель", "content": f"<p>{text}</p>", "offices": [{"name": "Самара"}], "teams": [{"name": "Вывоз"}]}
+        text = "Условия. " * 100 + "Нужен опыт от года."
+        job = {"title": "Тестировщик", "content": f"<p>{text}</p>", "offices": [{"name": "Самара"}], "teams": [{"name": "Качество"}]}
         rows = pages.read(json.dumps(job), URL)
-        self.assertIn("Нужна категория C.", rows[0])
+        self.assertIn("Нужен опыт от года.", rows[0])
         self.assertEqual(3, len(rows))
         many = {"jobs": [{"name": f"Место {i}", "text": text + f" Код {i}."} for i in range(9)]}
         self.assertIn("…", pages.read(json.dumps(many), URL)[0])
@@ -66,9 +66,9 @@ class Reading(unittest.TestCase):
         self.assertEqual(1, sum("Место 3" in row for row in pages.read(cut, URL, find="место 3")))
 
     def test_feed(self):
-        feed = """<?xml version="1.0"?><rss><channel><title>Лента</title><item><title><![CDATA[Водитель & Ко]]></title>
-        <link>https://example.org/1?a=1&amp;b=2</link><description>&lt;p&gt;Вывоз&lt;/p&gt;</description></item></channel></rss>"""
-        self.assertEqual(["Водитель & Ко | https://example.org/1?a=1&b=2 | Вывоз"], pages.read(feed, URL))
+        feed = """<?xml version="1.0"?><rss><channel><title>Лента</title><item><title><![CDATA[Тестировщик & Ко]]></title>
+        <link>https://example.org/1?a=1&amp;b=2</link><description>&lt;p&gt;Проверка&lt;/p&gt;</description></item></channel></rss>"""
+        self.assertEqual(["Тестировщик & Ко | https://example.org/1?a=1&b=2 | Проверка"], pages.read(feed, URL))
 
     def test_parts_lose_nothing(self):
         rows = ["а" * 30, "б" * 250, "в" * 40, "г" * 60]
@@ -109,9 +109,9 @@ class Command(unittest.TestCase):
             self.assertIn("это файл", text)
 
     def test_moved_and_unfinished(self):
-        there, page = "https://other.example.net/careers/", '<html><a href="job/1">Водитель</a>' + "<p>текст</p>" * 200 + "</html>"
+        there, page = "https://other.example.net/careers/", '<html><a href="job/1">Тестировщик</a>' + "<p>текст</p>" * 200 + "</html>"
         _, text = self.run_it({URL: (301, there), there: (200, page + finder.robots.CUT)}, "--links")
-        self.assertIn("Водитель | https://other.example.net/careers/job/1", text)
+        self.assertIn("Тестировщик | https://other.example.net/careers/job/1", text)
         self.assertIn("прочитано только начало", text.splitlines()[0])
         self.assertNotIn(finder.robots.CUT.strip(), text)
 
