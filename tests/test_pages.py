@@ -14,20 +14,20 @@ URL = "https://example.org/jobs?q=a"
 PAGE = """<html><head><title>Работа</title><style>p{}</style></head><body><script>var x = '<p>нет</p>';</script>
 <!-- <p>черновик</p> -->
 <ul><li><a href="/job/1#top">Тестировщик <b>сайтов</b></a></li><li>Самара</li><li>100&nbsp;000 &#8381;</li>
-<li><a href='https://other.example.net/2'>Слесарь</a></li><li><a href="mailto:a@example.org">Почта</a></li></ul></body></html>"""
+<li><a href='https://other.example.net/2'>Аналитик</a></li><li><a href="mailto:a@example.org">Почта</a></li></ul></body></html>"""
 
 
 class Reading(unittest.TestCase):
     def test_text_keeps_lines_and_drops_scripts(self):
-        self.assertEqual(["Работа", "Тестировщик сайтов", "Самара", "100 000 ₽", "Слесарь", "Почта"],
+        self.assertEqual(["Работа", "Тестировщик сайтов", "Самара", "100 000 ₽", "Аналитик", "Почта"],
                          pages.read(PAGE, URL))
 
     def test_find_shows_neighbours(self):
         self.assertEqual(["Работа", "Тестировщик сайтов", "Самара", "100 000 ₽"], pages.read(PAGE, URL, find="САЙТОВ"))
-        self.assertEqual([], pages.read(PAGE, URL, find="хирург"))
+        self.assertEqual([], pages.read(PAGE, URL, find="дизайнер"))
 
     def test_links_are_full(self):
-        self.assertEqual(["Тестировщик сайтов | https://example.org/job/1", "Слесарь | https://other.example.net/2"],
+        self.assertEqual(["Тестировщик сайтов | https://example.org/job/1", "Аналитик | https://other.example.net/2"],
                          pages.read(PAGE, URL, only_links=True))
         page = '<html><base href="/careers/"><a href="s?text=a&region=77&amp;section=3">Поиск</a></html>'
         self.assertEqual(["Поиск | https://example.org/careers/s?text=a&region=77&section=3"], pages.read(page, URL, only_links=True))
@@ -36,21 +36,21 @@ class Reading(unittest.TestCase):
         self.assertEqual(["Возраст < 45 лет, стаж > 3 лет"], pages.read("<p>Возраст &lt; 45 лет, стаж &gt; 3 лет</p>", URL))
 
     def test_plain_table_keeps_rows(self):
-        text = "город;вакансия\nСамара;тестировщик\nКазань;слесарь\nУфа;повар\nПермь;сторож\nОмск;врач\n"
+        text = "город;вакансия\nСамара;тестировщик\nКазань;аналитик\nУфа;дизайнер\nПермь;верстальщик\nОмск;админ\n"
         self.assertEqual(6, len(pages.read(text, URL)))
-        self.assertEqual(["Уфа;повар", "Пермь;сторож", "Омск;врач"], pages.read(text, URL, find="врач"))
+        self.assertEqual(["Уфа;дизайнер", "Пермь;верстальщик", "Омск;админ"], pages.read(text, URL, find="админ"))
 
     def test_json_one_record_a_line(self):
         data = {"total": {"value": 2}, "facets": [{"n": n} for n in range(5)],
                 "hits": [{"name": "Тестировщик", "text": "<p>Проверка&nbsp;" + "а" * 900 + "</p>", "empty": None},
-                         {"name": "Хирург", "places": [{"city": "Рига"}, {"city": "Лиепая"}]}]}
+                         {"name": "Дизайнер", "places": [{"city": "Рига"}, {"city": "Лиепая"}]}]}
         rows = pages.read(json.dumps(data), URL)
         self.assertEqual(8, len(rows))
         self.assertIn('"total.value": 2', rows[0])
         self.assertNotIn("<p>", rows[6])
         self.assertLess(len(rows[6]), 500)
         self.assertIn("Лиепая", rows[7])
-        self.assertEqual([rows[7]], pages.read(json.dumps(data), URL, find="хирург"))
+        self.assertEqual([rows[7]], pages.read(json.dumps(data), URL, find="дизайнер"))
         self.assertEqual(['{"status": "ok"}'], pages.read('{"status": "ok"}', URL))
 
     def test_json_hides_nothing(self):
@@ -96,7 +96,7 @@ class Command(unittest.TestCase):
         self.assertIn("часть 1 из 3, строк всего 900", text.splitlines()[0])
         self.assertTrue(self.run_it({URL: (200, page)}, "--part", "3")[1].endswith("Вакансия номер 899, город и условия\n"))
         self.assertEqual(2, self.run_it({URL: (200, page)}, "--part", "9")[0])
-        self.assertIn("слова «хирург» нет", self.run_it({URL: (200, page)}, "--find", "хирург")[1])
+        self.assertIn("слова «дизайнер» нет", self.run_it({URL: (200, page)}, "--find", "дизайнер")[1])
         code, text = self.run_it({"https://example.org/robots.txt": (200, "User-agent: *\nDisallow: /"), URL: (200, page)})
         self.assertEqual(1, code)
         self.assertTrue(text.startswith("НЕЛЬЗЯ"))

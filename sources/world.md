@@ -32,18 +32,11 @@
 
 Русскоязычные биржи - в `ru.md`.
 
-## По профессиям
+## Подработка и программы
 
 | Кому | Ссылка | Как искать |
 |---|---|---|
-| Помощь другим странам: врачи, водители, снабжение, строители | `https://reliefweb.int/jobs?search={слово}` | «driver» 63, «surgeon» 2 |
-| Красный Крест | `https://careers.icrc.org/search/?q={слово}` | |
-| Врачи без границ | `https://www.msf.org/work-msf` | Список стран, где набирают |
-| Учителя за границей | `https://www.tes.com/jobs/search?keywords={слово}`, `https://www.teachaway.com/teaching-jobs-abroad` | |
-| Учителя английского | `https://www.eslcafe.com/postajob-detail/international-job-board` | |
-| Репетиторы языков онлайн | `https://preply.com/en/teach`, `https://teach.italki.com/application`, `https://www.cambly.com/en/tutors` | Профиль, а не вакансия |
-| Экипаж яхт | `https://www.crewbay.com/crew` | |
-| Специалисты проверяют ИИ: врачи, юристы, инженеры, учителя | `https://work.mercor.com/explore`, `https://www.alignerr.com/jobs`, `https://outlier.ai/`, `https://www.dataannotation.tech/`, `https://www.micro1.ai/jobs`, `https://toloka.ai/` | Проверь страну и способ выплаты до анкеты |
+| Специалисты проверяют и обучают ИИ: код, данные, тексты | `https://work.mercor.com/explore`, `https://www.alignerr.com/jobs`, `https://outlier.ai/`, `https://www.dataannotation.tech/`, `https://www.micro1.ai/jobs`, `https://toloka.ai/` | Проверь страну и способ выплаты до анкеты |
 | Участники исследований | `https://www.prolific.com/participants` | Доплата, не заработок |
 | Стипендии, конкурсы, программы | `https://opportunitydesk.org/` | |
 
@@ -67,9 +60,6 @@
 | Freelancer, Guru | `https://www.freelancer.com/jobs/?keyword={слово}`, `https://www.guru.com/d/jobs/q/{слово}/` | Закрыты для программ |
 | Wellfound, Y Combinator | `https://wellfound.com/jobs`, `https://www.ycombinator.com/jobs` | Условия запрещают программы. Молодые компании |
 | Remotive, NoDesk, FlexJobs, Remote.co | `https://remotive.com/`, `https://nodesk.co/remote-jobs/`, `https://www.flexjobs.com/`, `https://remote.co/remote-jobs/` | Закрыты для программ. FlexJobs платный |
-| ProZ, TranslatorsCafe, Smartcat | `https://www.proz.com/`, `https://www.translatorscafe.com/`, `https://www.smartcat.com/marketplace/` | Закрыты для программ. Переводчики |
 | ООН, ЮНИСЕФ, ВОЗ, Всемирный банк | `https://careers.un.org/`, `https://jobs.unicef.org/`, `https://careers.who.int/` | *, robots.txt |
 | Devex, Impactpool | `https://www.devex.com/jobs/search`, `https://www.impactpool.org/jobs` | Закрыты для программ. Международные организации |
-| Maritime Zone | `https://maritime-zone.com/en/vacancy` | Условия запрещают программы. Моряки |
-| Superprof | `https://www.superprof.com/` | Отказывает программам. Репетиторы |
 | Reddit | `https://www.reddit.com/r/forhire/new/` | robots.txt. Мелкие заказы |

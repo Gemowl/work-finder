@@ -54,7 +54,7 @@ class Base(unittest.TestCase):
 
 class Commands(Base):
     def test_new_topic_and_list(self):
-        search = self.start("Вакансии в городе", "Допуски")
+        search = self.start("Вакансии в городе", "Документы")
         self.assertEqual("2026-12-28-testirovschik-saytov-samara", search.name)
         for name in ("profile.md", "log.md"):
             text = (search / name).read_text(encoding="utf-8")
@@ -129,10 +129,10 @@ class Commands(Base):
         topics.write_bytes(b"\xef\xbb\xbf" + topics.read_bytes())
         self.assertIn("Тестировщик", self.run_it("list")[1])
         topics.write_text("", encoding="utf-8")
-        self.run_it("new", "Повар \udcff")
+        self.run_it("new", "Дизайнер \udcff")
         text = self.run_it("list")[1]
         self.assertIn("не читается topics.json", text)
-        self.assertIn("Повар", text)
+        self.assertIn("Дизайнер", text)
 
     def test_check_names_every_mistake(self):
         search = self.start()
@@ -260,7 +260,7 @@ class Report(Base):
     def test_steps_keep_their_numbers(self):
         search = self.start()
         self.put(search, "01", "found.jsonl", PLACE)
-        steps = "1. Позвонить в № 1.\n- спросить про смены\n2. Взять форму № 003-В/у.\nПояснение без отступа.\n3. Ждать.\n3. Ещё раз.\n"
+        steps = "1. Позвонить в № 1.\n- спросить про часы работы\n2. Взять форму № 003-В/у.\nПояснение без отступа.\n3. Ждать.\n3. Ещё раз.\n"
         (search / "start.md").write_bytes(steps.encode("utf-16"))
         self.assertEqual(0, self.run_it("report", ".")[0])
         page = next(search.glob("*.html")).read_text(encoding="utf-8")
@@ -299,7 +299,7 @@ class Report(Base):
         self.assertIn("Мест **хватает**", md)
         heads = re.findall(r"^## (.+)$", md, re.M)
         self.assertEqual(["Коротко", "С чего начать", "Ближайшие сроки", "Вакансии", "Работодатели, которым стоит написать самому",
-                          "Допуски и документы", "Где смотреть дальше", "Проверено и не подошло", "Источники",
+                          "Документы и оформление", "Где смотреть дальше", "Проверено и не подошло", "Источники",
                           "Сайты, которые агенты не смогли просмотреть"], heads)
         self.assertLess(md.index("[Первая](https://a.org"), md.index("[Вторая]("))
         self.assertIn("срок прошёл 01.01.2026", md)
