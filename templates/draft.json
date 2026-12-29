@@ -1,0 +1,16 @@
+{
+ "slots": ["ИМЯ", "ТЕЛЕФОН", "ПОЧТА", "ССЫЛКА", "NAME", "PHONE", "EMAIL", "LINK"],
+ "forms": {
+  "letter": {"words": 220, "asks": 1},
+  "message": {"words": 120, "asks": 2},
+  "form": {"words": 0, "asks": 0},
+  "call": {"words": 200, "asks": 4},
+  "visit": {"words": 200, "asks": 4}
+ },
+ "empty": [
+  "с интересом ознакомил", "с большим интересом", "буду рад возможности", "буду рада возможности",
+  "в кратчайшие сроки", "динамично развивающ", "быстро обуча", "стрессоустойчив", "командный игрок",
+  "в связи с вышеизложенным", "i am writing to express", "i'm writing to express", "i hope this email finds you well",
+  "i am excited to apply", "passionate about", "team player", "fast learner", "hit the ground running"
+ ]
+}

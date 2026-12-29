@@ -19,6 +19,13 @@
   finder.py event <поиск> undo <e1>              отменить ошибочное событие
   finder.py due <поиск>                          кому пора напомнить и какие сайты пора проверить снова
 
+  finder.py quote <поиск> <номер или адрес>      жива ли цитата: открыть страницу и найти её
+  finder.py draft <поиск> <номер> [--form letter] [--final]   проверить черновик отклика
+  finder.py note <поиск> company|role|skill "<название>" [level=...] [proof=...] [text=...] [url=...] [alias=...]
+                                                 что запомнить в карточке
+  finder.py cards <поиск>                        собрать карточки для Obsidian
+  finder.py update [--yes]                       обновить репозиторий; новые права - после согласия
+
 <поиск> - имя папки в searches/ или путь к ней; если поиск один, можно писать «.».
 """
 import argparse
@@ -35,10 +42,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import access  # noqa: E402
+import cards  # noqa: E402
+import draft  # noqa: E402
 import events  # noqa: E402
 import pages  # noqa: E402
 import report  # noqa: E402
 import robots  # noqa: E402
+import update  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SEARCHES = ROOT / "searches"
@@ -554,6 +564,86 @@ def cmd_due(a):
             print(f"СКОРО {d} | {named(p)} | {what}")
 
 
+def page_text(checker, url):
+    state, why, text = checker.page(url, limit=3_000_000, wait=60)
+    return state, why, text[:-len(robots.CUT)] if text.endswith(robots.CUT) else text
+
+
+def cmd_quote(a):
+    search = find_search(a.search)
+    place = find_place(search, report.collect(search, today()), a.place)
+    quote = place.get("quote")
+    if not quote:
+        raise Oops("у этого места нет цитаты")
+    state, why, text = page_text(reader(a.agent), place["url"])
+    if state != "open":
+        print(f"НЕ ПРОВЕРЕНО | {place['url']} | {MARK[state]}: {why}. Пусть человек откроет страницу сам и поищет: «{quote}»")
+        return 1
+    moved = f" Страница {why.split(';')[0]}." if elsewhere(place["url"], why) else ""
+    if pages.alive_quote(quote, text):
+        print(f"ЦИТАТА НА МЕСТЕ | {place['url']} | «{quote}».{moved}")
+        return 0
+    print(f"ЦИТАТЫ НЕТ | {place['url']} | «{quote}».{moved} Прочитай страницу: если текст изменился, обнови запись.")
+    return 1
+
+
+def cmd_draft(a):
+    search = find_search(a.search)
+    place = find_place(search, report.collect(search, today()), a.place)
+    if not place.get("n"):
+        raise Oops("это место уже в списке «не подошло»")
+    checker = reader()
+
+    def fetch(url):
+        state, _, text = page_text(checker, url)
+        return text if state == "open" else None
+
+    got = draft.check(search, place, a.form, None if a.offline else fetch, a.final)
+    for label, key in (("ОШИБКА", "errors"), ("СОВЕТ", "advice"), ("БЕЗ ОПОРЫ (это не утверждение?)", "loose")):
+        for x in got[key]:
+            print(f"{label}: {x}")
+    if got["fill"]:
+        print("Человек впишет сам: " + ", ".join(got["fill"]))
+    print(f"Ошибок: {len(got['errors'])}" if got["errors"] else "Проверка пройдена.")
+    return 1 if got["errors"] else 0
+
+
+def cmd_note(a):
+    search = find_search(a.search)
+    if a.kind not in ("company", "role", "skill"):
+        raise Oops("вид карточки: company, role или skill")
+    row = {"kind": a.kind, "name": a.name.strip(), "date": today()}
+    for pair in a.pairs:
+        key, eq, value = pair.partition("=")
+        if not eq or key not in cards.NOTE:
+            raise Oops(f"не понял «{pair}»; можно " + ", ".join(k + "=" for k in cards.NOTE))
+        row[key] = report.ALIEN.sub("", value.strip())
+    if len(row) == 3 or list(row)[3:] == ["url"]:
+        raise Oops("что запомнить? Нужно хотя бы одно из: text=, level=, proof=, alias=")
+    if row.get("url") and not report.web(row["url"]):
+        raise Oops("url - не адрес страницы")
+    if events.private(" ".join(v for k, v in row.items() if k != "url")):
+        raise Oops("контакты в карточки не записываем")
+    with alone(search), (search / "notes.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(f"Записано. Попадёт в карточку после finder.py cards {search.name}")
+
+
+def cmd_cards(a):
+    search = find_search(a.search)
+    with alone(search.parent):
+        made = cards.build(search, today())
+    for rel in made["broken"]:
+        print(f"ВНИМАНИЕ: в {rel} испорчены метки {cards.START} … {cards.END}, карточка не тронута")
+    print(f"Карточек: {made['total']}, изменено: {len(made['changed'])}. Папка для Obsidian: {made['base'].as_posix()}")
+
+
+def cmd_update(a):
+    code, lines = update.update(ROOT, a.yes)
+    print("\n".join(lines))
+    return code
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -596,6 +686,14 @@ def main(argv=None):
     s.add_argument("what", nargs="?")
     s.add_argument("pairs", nargs="*")
     add("due", cmd_due, "search")
+    add("quote", cmd_quote, "search", "place").add_argument("--agent", choices=("claude", "openai", "all"), default="all")
+    s = add("draft", cmd_draft, "search", "place")
+    s.add_argument("--form", choices=events.FORMS, default="letter")
+    s.add_argument("--final", action="store_true", help="все места для вставки уже должны быть заполнены")
+    s.add_argument("--offline", action="store_true", help="не открывать страницу ради дополнительных цитат")
+    add("note", cmd_note, "search", "kind", "name").add_argument("pairs", nargs="+")
+    add("cards", cmd_cards, "search")
+    add("update", cmd_update).add_argument("--yes", action="store_true", help="человек согласился на новые права")
     s = add("site", cmd_site)
     s.add_argument("site", nargs="?")
     s.add_argument("pick", nargs="?")
