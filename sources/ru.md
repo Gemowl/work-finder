@@ -9,7 +9,6 @@
 | Работа России, открытые данные | `https://opendata.trudvsem.ru/api/v1/vacancies?text={слово}&limit=50&offset=0` | Государственная база, все профессии: «тестировщик» 74 (29.12.2026). Отвечает 15-75 секунд. Один регион: `/vacancies/region/63?text=…`, номер из двух цифр. С жильём: `&accommodation=true`. `offset` - номер страницы с нуля. `salary_min` часто оклад без надбавок. Ссылка для человека в `vac_url` |
 | SuperJob | `https://www.superjob.ru/vakansii/testirovschik.html` | Открыты страницы профессий, название латиницей через дефис; без города показывает Москву, город в начале адреса: `https://samara.superjob.ru/vakansii/…`. Поиск по словам закрыт |
 | Хабр Карьера | `https://career.habr.com/vacancies?q={слово}&type=all` | ИТ, аналитика, дизайн, поддержка. То же лентой: `/vacancies/rss?q=…` |
-| getmatch | `https://getmatch.ru/vacancies` | ИТ, зарплаты указаны. Фильтра в адресе нет |
 | Geekjob | `https://geekjob.ru/vacancies` | ИТ и реклама. Фильтра в адресе нет |
 | Freelance.ru | `https://freelance.ru/task?q={слово}` | Разовые заказы |
 | FL.ru | `https://www.fl.ru/projects/` | Лента свежих заказов. Поиск и RSS закрыты |
@@ -29,6 +28,7 @@
 |---|---|---|
 | hh.ru | `https://hh.ru/search/vacancy?text={слово}&area=113` | Соглашение, пункт 8.8. Самая большая доска, смотреть первой; город выбрать справа |
 | Авито Работа | `https://www.avito.ru/all/vakansii?q={слово}` | Отказывает программам. Подработка и разовые дела |
+| getmatch | `https://getmatch.ru/vacancies` | *. ИТ, зарплаты указаны |
 | Работа.ру | `https://www.rabota.ru/vacancy/?query={слово}` | Закрыт для программ |
 | Зарплата.ру | `https://www.zarplata.ru/search/vacancy?text={слово}` | Страницы вакансий закрыты для ИИ в robots.txt. Урал и Сибирь |
 | ГородРабот | `https://gorodrabot.ru/{слово}` | robots.txt. Собирает вакансии с других досок |

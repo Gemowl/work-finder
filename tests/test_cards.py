@@ -11,7 +11,7 @@ import cards  # noqa: E402
 import finder  # noqa: E402
 import update  # noqa: E402
 
-JOB = {**PLACE, "company": "Acme", "skills": ["SQL", "Postman"], "needs": {"SQL": "yes", "Go": "no"}, "pay": "100 ₽"}
+JOB = {**PLACE, "company": "Acme", "skills": ["SQL", "Postman", "Go"], "needs": {"SQL": "yes", "Go": "no"}, "pay": "100 ₽"}
 
 
 def told(search, *lines):

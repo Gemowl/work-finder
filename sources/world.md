@@ -3,24 +3,24 @@
 Проверено 28.12.2026 из Грузии. Как читать таблицы - `sources/README.md`.
 
 **«Удалённо» не значит «откуда угодно».** Чаще всего берут только жителей одной страны. Смотри в самом объявлении: где жить, в какие часы работать,
-договор или контракт, как придут деньги. Не сказано - `maybe` с этим вопросом в `terms`.
+договор или контракт, как придут деньги. Не сказано, откуда берут, - `maybe` с этим вопросом в `terms`.
 
 ## Удалённая работа, открыто для программ
 
 | Сайт | Ссылка | Как искать |
 |---|---|---|
-| Himalayas, API | `https://himalayas.app/jobs/api/search?q={слово}` | По 20 на странице, `&page=2`. Страны в `locationRestrictions`: пусто - без ограничений. Сам сайт для программ закрыт |
-| Jobicy, API | `https://jobicy.com/api/jobs?count=100&tag={слово}` | Места за 7 дней. `tag` ищет широко, точнее вместо него `&industry=engineering` или `qa-testing`; список отраслей - `?get=industries`. Сам сайт закрыт, текст бери из ответа |
+| Himalayas, API | `https://himalayas.app/jobs/api/search?q={слово}` | До 20 на странице, `&page=2`, листай до пустой. `&country=DE` - откуда можно работать, `&worldwide=true` - без ограничений по странам. Страны в `locationRestrictions`: пустой список - без ограничений. `pubDate` - день последнего обновления. Сам сайт закрыт: в `url` пиши адрес из `guid`, программа проверит его через API |
+| Jobicy, API | `https://jobicy.com/api/jobs?count=100&tag={слово}` | Места за 7 дней. С `tag` добавь `&order=match` или вместо него `&industry=engineering`, `qa-testing`; `&geo=europe`; списки - `?get=industries`, `?get=locations`. Сам сайт закрыт: текст бери из ответа с `--find`, а в `url` пиши адрес вакансии, программа проверит его через API |
 | We Work Remotely | `https://weworkremotely.com/remote-jobs/search?term={слово}` | Лента: `/remote-jobs.rss` |
 | Remote OK, API | `https://remoteok.com/api` | Последние 100 мест, `--find`. Фильтр `?tag=` узок. В конце описаний бывает кодовое слово для отклика |
-| Remotive, API | `https://remotive.com/api/remote-jobs` | Немного мест с задержкой в сутки. Не больше 4 обращений в день, поэтому бери всё сразу и отбирай `--find` |
+| Remotive, API | `https://remotive.com/api/remote-jobs` | Немного мест с задержкой в сутки. Не больше 4 обращений в день, поэтому читай этот общий адрес. Повторы с разным `--find` программа берёт из памяти |
 | Working Nomads | `https://www.workingnomads.com/api/exposed_jobs/` | Всё одним ответом: `--find` |
 | Remote First Jobs | `https://remotefirstjobs.com/jobs?q={слово}` | |
-| Freehire | `https://freehire.me/api/v1/agent/jobs/search?q={слово}` | Собирает с многих сайтов: открой первоисточник |
+| Freehire | `https://freehire.me/api/v1/agent/jobs/search?q={слово}` | Без фильтров находит слишком много: `&q_fields=title&work_mode=remote&open_within_days=30`, страна `&countries=am` или регион `&regions=global,cis`. В `meta` есть `ignored_params` - фильтр не понят. Страница места: `/jobs/<public_slug>`, её текст - `/api/v1/jobs/<public_slug>`. Адрес работодателя ответ не даёт, а `apply_url` закрыт программам: ищи первоисточник по компании и названию или оставь страницу freehire. Без оплаты только для личного пользования |
 | Hacker News | `https://hn.algolia.com/api/v1/search_by_date?query={слово}%20remote&tags=comment` | Ветки «Who is hiring?», первое число месяца |
 | Dynamite Jobs, Jobspresso, JustRemote | `https://dynamitejobs.com/remote-jobs`, `https://jobspresso.co/remote-work/`, `https://justremote.co/remote-jobs` | Без фильтра в адресе |
 
-Remote OK, Remotive, Jobicy и Arbeitnow просят ссылаться на них. Оставь их адрес в `url` или `origin`, и документ назовёт источник.
+Remote OK, Remotive, Jobicy, Himalayas и Arbeitnow просят ссылаться на них. Оставь их адрес в `url` или `origin`, и документ назовёт источник.
 
 ## Кадровые системы компаний
 

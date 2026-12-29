@@ -3,6 +3,7 @@
 Сама ничего не открывает: текст приходит от robots.Checker, который сначала спрашивает разрешение.
 """
 import bisect
+import datetime
 import html
 import json
 import re
@@ -124,8 +125,20 @@ def say(value, depth=0):
     if isinstance(value, dict):
         if value.get("name") and isinstance(value["name"], str):
             return flat(value["name"])
+        if "maxValue" in value and "minValue" in value:
+            value = {"minValue": value["minValue"], **value}
         return ", ".join(x for k, v in value.items() if not k.startswith("@") for x in [say(v, depth + 1)] if x)
-    return flat(str(value))
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else flat(str(value))
+
+
+def town(value):
+    """Место без улицы и индекса, если назван город: бывает, что в разметке стоит домашний адрес."""
+    if isinstance(value, list):
+        return [town(v) for v in value]
+    if isinstance(value, dict):
+        bare = value.get("addressLocality") or value.get("addressRegion")
+        return {k: town(v) for k, v in value.items() if not (bare and k in ("streetAddress", "postalCode"))}
+    return value
 
 
 FIELDS = (("title", "Вакансия"), ("hiringOrganization", "Компания"), ("jobLocation", "Где"), ("jobLocationType", "Как работать"),
@@ -136,8 +149,11 @@ FIELDS = (("title", "Вакансия"), ("hiringOrganization", "Компани�
 def posting_lines(page, full):
     out = []
     every = postings(page)
+    size = 3000 if len(every) <= 3 else 250
     for job in every[:50]:
-        head = [f"{label}: {flat(say(job.get(key)), 250)}" for key, label in FIELDS if say(job.get(key))]
+        shown = [(label, say(town(job.get(key)) if key == "jobLocation" else job.get(key)))
+                 for key, label in FIELDS]
+        head = [f"{label}: {flat(text, size)}" for label, text in shown if text]
         out.append("Из разметки страницы | " + " | ".join(head))
         if full:
             for key in ("description", "responsibilities", "qualifications", "skills", "experienceRequirements"):
@@ -211,18 +227,54 @@ def links(page, url):
     for href, label in re.findall(r"""(?is)<a\b[^>]*?\bhref\s*=\s*["']?([^"'\s>]+)[^>]*>(.*?)</a>""", page):
         address = urljoin(url, unescape(href)).split("#")[0]
         if address.startswith("http"):
-            seen[address] = seen.get(address) or flat(label, 150)
-    return [f"{label or '-'} | {address}" for address, label in seen.items()]
+            labels, label = seen.setdefault(address, []), flat(label, 150)
+            if label and len(labels) < 3 and not any(label in x for x in labels):
+                labels.append(label)  # первая подпись бывает ценой или городом, название - второй
+    return [f"{flat(' · '.join(labels), 200) or '-'} | {address}" for address, labels in seen.items()]
 
 
-def short(value, size):
-    if isinstance(value, str):
-        return flat(value, size)
-    if isinstance(value, dict):
-        return {k: short(v, size) for k, v in value.items() if v not in (None, "", [], {})}
-    if isinstance(value, list):
-        return [short(v, size) for v in value[:20]]
+WHERE = re.compile(r"(?i)location|countr|geo|region|timezone|cit(?:y|ies)|where")
+
+
+def stamp(key, value):
+    """Время в секундах или миллисекундах - обычной датой."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and re.search(r"(?i)date|expir|epoch|(?:created|updated|posted|published)_?at$", str(key)):
+        seconds = value / 1000 if 1e12 < value < 4e12 else value
+        if 1e9 < seconds < 4e9:
+            return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).date().isoformat()
     return value
+
+
+def short(value, size, most=30):
+    """Сокращённая запись. Списки стран и короткие метки остаются целыми: пропавшая страна выглядит как отказ."""
+    room = [most]
+
+    def cut(v):
+        if isinstance(v, str):
+            return flat(v, size)
+        if isinstance(v, dict):
+            out = {}
+            for k, x in v.items():
+                where = bool(WHERE.search(str(k)))
+                if x in (None, "", [], {}):
+                    if x == [] and where and "restrict" in str(k).lower():
+                        out[k] = []  # у ограничений пустой список значит «ограничений нет»
+                    continue
+                out[k] = flat(x, 3000) if where and isinstance(x, str) else cut(stamp(k, x))
+            return out
+        if isinstance(v, list):
+            inner = any(isinstance(x, (dict, list)) for x in v)
+            take = min(len(v), most, room[0]) if inner else 400
+            room[0] -= take if inner else 0
+            return [cut(x) for x in v[:take]] + ([f"…ещё {len(v) - take}"] if len(v) > take else [])
+        return v
+
+    return cut(value)
+
+
+def length(count, many=400, few=5000):
+    """Сколько знаков оставить длинному полю: одна запись - целиком. 0 - без обрезки."""
+    return 0 if count == 1 else few if count <= 5 else many
 
 
 def json_lines(data, word=""):
@@ -235,7 +287,7 @@ def json_lines(data, word=""):
         elif isinstance(value, dict):
             for k, v in value.items():
                 walk(v, f"{name}.{k}" if name else str(k))
-        elif value not in (None, "", [], {}):
+        elif value not in (None, "", [], {}) or (value == [] and "restrict" in name.lower()):
             head[name or "ответ"] = value
 
     def has(value):
@@ -243,21 +295,23 @@ def json_lines(data, word=""):
 
     walk(data, "")
     rows = [r for r in rows if has(r)]
-    size = 400 if len(rows) > 5 else 3000
-    return ([json.dumps(short(head, 8000), ensure_ascii=False)] if head and has(head) else []) + [
+    size = length(len(rows))
+    return ([json.dumps(short(head, 0), ensure_ascii=False)] if head and has(head) else []) + [
         json.dumps(short(r, size), ensure_ascii=False) for r in rows]
 
 
 def feed_lines(text, word=""):
     out = []
-    for _, item in re.findall(r"(?is)<(item|entry)\b[^>]*>(.*?)</\1>", text):
-        def field(names):
+    items = [item for _, item in re.findall(r"(?is)<(item|entry)\b[^>]*>(.*?)</\1>", text) if not word or words_in(word, flat(item))]
+    size = length(len(items))
+    for item in items:
+        def field(names, most=400):
             m = re.search(rf"(?is)<({names})\b[^>]*>(.*?)</\1>", item)
-            return flat(m[2], 400) if m else ""
-        link = field("link") or "".join(re.findall(r"""(?i)<link\b[^>]*href=["']([^"']+)""", item)[:1])
-        if not word or words_in(word, flat(item)):
-            out.append(" | ".join(x for x in (field("title"), field("pubDate|updated|published"), unescape(link),
-                                              field("description|summary|content")) if x))
+            return flat(m[2], most) if m else ""
+        link = field("link", 0) or "".join(re.findall(r"""(?i)<link\b[^>]*href=["']([^"']+)""", item)[:1])
+        body = max(field("description|summary|content", 0), field("content:encoded|content", 0), key=len)
+        out.append(" | ".join(x for x in (field("title"), field("region", 3000), field("pubDate|updated|published"), unescape(link),
+                                          body[:size].rstrip() + "…" if size and len(body) > size else body) if x))
     return out
 
 
@@ -278,12 +332,13 @@ def read(text, url, only_links=False, find=""):
                 if not word or words_in(word, x)]
     if re.search(r"<workzag-jobs\b", body[:1500]):  # лента Personio
         rows = []
-        for item in re.findall(r"(?is)<position>(.*?)</position>", body):
-            if not word or words_in(word, flat(item)):
-                head = re.sub(r"(?is)<jobDescriptions>.*?</jobDescriptions>", "", item)
-                get = lambda k: flat("".join(re.findall(rf"(?is)<{k}>(.*?)</{k}>", head)[:1]))
-                rows.append(" | ".join(x for x in (get("name"), get("office"), get("createdAt"), "id " + get("id"),
-                                                    flat(item, 3000 if word else 300)) if x))
+        items = [item for item in re.findall(r"(?is)<position>(.*?)</position>", body) if not word or words_in(word, flat(item))]
+        size = length(len(items), 3000 if word else 300, 5000 if word else 300)
+        for item in items:
+            head = re.sub(r"(?is)<jobDescriptions>.*?</jobDescriptions>", "", item)
+            get = lambda k: flat("".join(re.findall(rf"(?is)<{k}>(.*?)</{k}>", head)[:1]))
+            rows.append(" | ".join(x for x in (get("name"), get("office"), get("createdAt"), "id " + get("id"),
+                                                flat(item, size)) if x))
         return rows
     secret = []
     if markup(text):

@@ -19,7 +19,7 @@ FOLDERS = {"company": "Компании", "role": "Профессии", "skill":
 TAGS = {"company": "компания", "role": "профессия", "skill": "навык", "place": "место"}
 NOTE = ("text", "url", "level", "proof", "alias")
 OWN = ("tags", "обновлено", "мест", "шаг", "уровень", "компания", "ссылка", "поиск")
-HAVE = {"yes": "есть", "part": "частично", "no": "нет"}
+HAVE = {"yes": "есть", "part": "частично", "unknown": "неизвестно", "no": "нет"}
 FIT = {"yes": "подходит", "maybe": "при условии", "no": "не подошло"}
 STATES = {"planned": "в очереди", "running": "идёт", "done": "закончена", "stopped": "остановлена"}
 
@@ -184,14 +184,15 @@ def to(item):
 def row(p):
     r = p["r"]
     fit = FIT.get(r.get("fit"), "")
-    if r.get("fit") == "no":
-        fit += ": " + flat("срок прошёл" if r.get("late") else r.get("why"))
     now = events.last(p["r"]["_events"])
+    if r.get("fit") == "no":
+        ended = now and now["event"] in ("declined", "gone")  # причину назовёт само событие
+        fit += "" if ended else ": " + flat("срок прошёл" if r.get("late") else r.get("why"))
     head = to(p["card"]) if p["card"] else web(p["r"]["name"], p["r"]["url"])
     if p["scam"]:
         return f"- {flat(report.defang(p['r']['name']))} — {report.defang(fit)} (признаки обмана)"
     firm = f", {to(p['firm'])}" if p["firm"] and not p.get("_inf") else ""
-    return "- " + f"{head}{firm} — " + "; ".join(x for x in (flat(p["r"].get("pay")), fit, step(now) if now else "") if x)
+    return "- " + f"{head}{firm} — " + "; ".join(x for x in (flat(report.unpaid(p["r"].get("pay"), "оплата")), fit, step(now) if now else "") if x)
 
 
 def firm_row(p):
@@ -236,7 +237,7 @@ def counted(things):
 
 
 def have_of(skill, places):
-    marks = [p["marks"][id(skill)] for p in places if id(skill) in p["marks"]]
+    marks = [p["marks"][id(skill)] for p in places if p["marks"].get(id(skill), "unknown") != "unknown"]
     return collections.Counter(marks).most_common(1)[0][0] if marks else ""
 
 
@@ -256,6 +257,18 @@ def build(search, today):
     for n in told:
         shelf.get(n["kind"], n["name"])["notes"].append(n)
 
+    # Карточка навыка появляется из skills. Требование вроде «Стаж 3 года» остаётся строкой в карточке места,
+    # кроме случаев, когда такой навык уже назван или у места списка skills нет.
+    listed = {key_of("skill", s) for _, _, data in every for r in data["places"] + data["rejected"] if not report.scam(r)
+              for s in r.get("skills") or []}
+    noted = set()  # не shelf.find целиком: иначе итог зависел бы от порядка мест
+    for n in told:
+        if n["kind"] == "skill":
+            noted.add(id(shelf.get("skill", n["name"])))
+
+    def is_skill(r, need):
+        return not r.get("skills") or key_of("skill", need) in listed or id(shelf.find("skill", need)) in noted
+
     runs = []
     for folder, meta, data in every:
         main = shelf.get("role", meta.get("role") or meta["title"])
@@ -263,7 +276,7 @@ def build(search, today):
         for r in data["places"] + data["rejected"]:
             bad = report.scam(r)
             company = r.get("company") or (r["name"] if r.get("kind") == "employer" else "")
-            p = {"r": r, "scam": bad, "card": None, "firm": None, "marks": {}, "skills": [], "role": None, "run": folder.name}
+            p = {"r": r, "scam": bad, "card": None, "firm": None, "marks": {}, "skills": [], "needs": {}, "role": None, "run": folder.name}
             here.append(p)
             if company and not bad:
                 p["firm"] = shelf.get("company", company)
@@ -275,7 +288,8 @@ def build(search, today):
                 p["card"]["p"] = p
             if not bad:
                 needs = r.get("needs") or {}
-                for s in [*(r.get("skills") or []), *needs]:
+                p["needs"] = {n: v for n, v in needs.items() if v in HAVE and not is_skill(r, n)}
+                for s in [*(r.get("skills") or []), *(n for n in needs if n not in p["needs"])]:
                     item = shelf.get("skill", s)
                     if not any(item is x for x in p["skills"]):
                         p["skills"].append(item)
@@ -318,14 +332,14 @@ def build(search, today):
                     "поиск": f"[[{p['run']}]]"},
              [web(r["name"], r["url"]), "", " · ".join(x for x in links if x), "", flat(r.get("what")), "",
               *about, f"- Цитата: «{flat(r.get('quote'))}», проверено {r.get('checked', '')}", "",
-              *section("Навыки", needs), *section("Что было", ["- " + step(e) for e in r["_events"]])])
+              *section("Требования", [f"- {HAVE[v]}: {flat(n)}" for n, v in p["needs"].items()]), *section("Навыки", needs), *section("Что было", ["- " + step(e) for e in r["_events"]])])
 
     for item in shelf.each("company"):
         ps = item["places"]
         past = [f"- {step(e)} — {to(p['card']) if p['card'] else flat(p['r']['name'])}" for p in ps for e in p["r"]["_events"]]
         card(item, {"мест": len(ps)},
              [*section("Что известно", item["facts"] + notes(item)), *section("Места", map(firm_row, ps)),
-              *section("Что было после выбора", sorted(past)),
+              *section("Что было", sorted(past)),
               *section("Какие навыки просит", [f"- {to(s)}" for s, _ in counted(s for p in ps for s in p["skills"])]),
               *section("Профессии", [f"- {to(s)}" for s, _ in counted(p["role"] for p in ps)])] or ["Пока пусто."])
 
@@ -334,6 +348,8 @@ def build(search, today):
         skills = counted(s for p in ps for s in p["skills"])
         names = list(dict.fromkeys(flat(p["r"]["name"]) for p in ps if p["r"].get("kind") == "job"))[:12]
         lack = [f"- {to(s)}: {HAVE[have_of(s, ps)]} (в {n})" for s, n in skills if have_of(s, ps) in ("no", "part")]
+        other = collections.Counter((flat(n), v) for p in ps for n, v in p["needs"].items() if v in ("no", "part"))
+        lack += [f"- {n}: {HAVE[v]} (в {count})" for (n, v), count in other.most_common(15)]
         card(item, {"мест": len(ps)},
              [*section("Как называют в объявлениях", [f"- {n}" for n in names]), *section("Что известно", notes(item)),
               *section("Что просят", [f"- {to(s)} — мест: {n}" for s, n in skills[:30]]), *section("Чего не хватает", lack),

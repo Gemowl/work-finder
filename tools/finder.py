@@ -281,7 +281,10 @@ def cmd_status(a):
               + (f" | {topic['note']}" if topic["note"] else ""))
     print(f"Всего: мест {total[0]}, фактов {total[1]}, закрытых сайтов {total[2]}")
     if (search / events.FILE).is_file():
-        now = [x for x in reminders(report.collect(search, today())) if x[0] <= today()]
+        got = report.collect(search, today())
+        if len(got["places"]) != total[0]:
+            print(f"В документе с учётом журнала, повторов и сроков: мест {len(got['places'])}")
+        now = [x for x in reminders(got) if x[0] <= today()]
         if now:
             print(f"ПОРА НАПОМНИТЬ: {len(now)}, список: finder.py due {search.name}")
     for topic, q in waiting(search):
@@ -377,6 +380,8 @@ def cmd_read(a):
     if text.endswith(robots.CUT):
         text, why = text[:-len(robots.CUT)], why + ", прочитано только начало, 3 МБ: сузь запрос"
     rows = pages.read(text, checker.at, a.links, a.find)
+    if any("…" in r for r in rows) and (text.lstrip()[:1] in ("{", "[") or re.search(r"<(rss|feed|rdf:RDF|workzag-jobs)\b", text[:1500])):
+        why += ", длинные описания сокращены: целиком их покажет --find с адресом одной записи"
     portions = pages.parts(rows)
     if not portions:
         print(f"{MARK[state]} | {a.url} | {why} | " + (f"слова «{a.find}» нет" if a.find else "ссылок и текста не нашлось"))
@@ -395,7 +400,7 @@ def check_links(places, agent="all", make=robots.Checker):
 
     def one(urls):
         checker = make(agent)
-        return [(url, checker.verdict(url, True)) for url in dict.fromkeys(urls)]
+        return [(url, checker.verdict(robots.instead(url), True)) for url in dict.fromkeys(urls)]
 
     out = {}
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
@@ -422,6 +427,8 @@ def cmd_links(a):
           f"{len(moved)}. Закрыты для программ, проверить руками: {len(hand)}.")
     for place, (_, why) in dead + moved:
         print(f"№ {place['n']} {place['name']} | {place['url']} | {why}")
+    for place in hand:
+        print(f"Проверить руками: № {place['n']} {place['name']} | {place['url']}")
 
 
 def cmd_report(a):
@@ -541,13 +548,13 @@ def reminders(data):
     return sorted(out, key=lambda x: x[0])
 
 
-def rechecks(data):
+def rechecks(data, until=""):
     out = []
     for s in data["sources"]:
         every = str(s.get("every") or "")
         if re.fullmatch(r"[1-9]\d{0,2}", every) and report.is_date(s.get("date")):
             day = (datetime.date.fromisoformat(s["date"]) + datetime.timedelta(days=int(every))).isoformat()
-            if day <= data["date"]:
+            if day <= (until or data["date"]):
                 out.append((day, s))
     return sorted(out, key=lambda x: x[0])
 
@@ -564,10 +571,16 @@ def cmd_due(a):
     for d, p, what in steps:
         if today() < d <= soon:
             print(f"СКОРО {d} | {named(p)} | {what}")
+    for d, s in rechecks(data, soon):
+        if d > today():
+            print(f"СКОРО {d} | проверить снова: {s['name']}")
 
 
 def page_text(checker, url):
-    state, why, text = checker.page(url, limit=3_000_000, wait=60)
+    api = robots.instead(url)
+    state, why, text = checker.page(api, limit=3_000_000, wait=60)
+    if api != url:
+        why = f"{why}; API сайта: {api}"
     return state, why, text[:-len(robots.CUT)] if text.endswith(robots.CUT) else text
 
 
@@ -583,6 +596,9 @@ def cmd_quote(a):
         print(f"НЕ ПРОВЕРЕНО | {place['url']} | {MARK[state]}: {why}. Пусть человек откроет страницу сам и поищет: «{quote}»")
         return 1
     moved = f" Страница {why.split(';')[0]}." if elsewhere(place["url"], why) else ""
+    api = robots.instead(place["url"])
+    if api != place["url"]:
+        moved = f" Ответ из API сайта: {api}."
     if pages.alive_quote(quote, text):
         print(f"ЦИТАТА НА МЕСТЕ | {place['url']} | «{quote}».{moved}")
         return 0

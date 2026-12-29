@@ -20,7 +20,8 @@ FACTS = ("permit", "pay", "market", "study", "move", "risk", "other")
 WHY = ("robots", "terms", "login", "captcha", "refused", "script", "paid", "geo", "error")
 FIT = ("yes", "maybe", "no")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}$")
-NEEDS = {"yes": "yes", "есть": "yes", "part": "part", "partly": "part", "частично": "part", "no": "no", "нет": "no"}
+NEEDS = {"yes": "yes", "есть": "yes", "part": "part", "partly": "part", "частично": "part", "no": "no", "нет": "no",
+         "unknown": "unknown", "неизвестно": "unknown"}
 SCAM = re.compile(r"(?i)^\W*(?:похоже на |признак\w* )?(?:обман|мошенни|скам|scam|fraud)|мошенник|мошенничеств")
 
 
@@ -185,8 +186,8 @@ def problems(folder):
             yield "posted - дата вида 2027-01-31 или пусто"
         if r.get("origin") and not web(r["origin"]):
             yield "origin - не адрес страницы"
-        if any(v not in ("yes", "part", "no") for v in (r.get("needs") or {}).values()):
-            yield 'needs - вида {"SQL": "yes", "Python": "part", "Go": "no"}'
+        if any(v not in ("yes", "part", "no", "unknown") for v in (r.get("needs") or {}).values()):
+            yield 'needs - вида {"SQL": "yes", "Python": "part", "Go": "no", "Kafka": "unknown"}'
         if yes(r.get("scam")) and r.get("fit") != "no":
             yield "при scam нужен fit=no и признак обмана в why"
 
@@ -280,7 +281,7 @@ def merge(items, key, better=None):
 def gaps_in(r):
     """Чем меньше нехватающего, тем выше место среди равных."""
     marks = list((r.get("needs") or {}).values())
-    return marks.count("no") * 2 + marks.count("part")
+    return marks.count("no") * 3 + marks.count("part") * 2 + marks.count("unknown")
 
 
 def rank_of(r):
@@ -558,6 +559,11 @@ def sentence(*parts):
     return " · ".join(str(p).strip().rstrip(".") for p in parts if p not in (None, "", []))
 
 
+def unpaid(pay, label):
+    """«Не указана» сама по себе непонятна: подписываем, что речь об оплате."""
+    return f"{label}: {pay}" if pay and not re.search(r"(?i)\d|оплат|зарплат|pay|salar", pay) else pay
+
+
 def own_text(search, name, refs):
     return from_md(text_of(Path(search) / name), refs)
 
@@ -588,7 +594,7 @@ def compose(search, data, L):
             first.append(("t", f", {p['place']}", None))
         lines = [("place", first), ("", inline(p.get("what", "")))]
         until = f"{L['until']} {day(p['deadline'], L)}" if p.get("deadline") else ""
-        meta = sentence(p.get("pay"), until)
+        meta = sentence(unpaid(p.get("pay"), L["pay"]), until)
         if meta:
             lines.append(("", inline(meta)))
         if p.get("fits"):
@@ -596,7 +602,7 @@ def compose(search, data, L):
         needs = p.get("needs") or {}
         if needs:
             groups = [f"{L['needs'][k]}: " + ", ".join(n for n, v in needs.items() if v == k)
-                      for k in ("yes", "part", "no") if k in needs.values()]
+                      for k in ("yes", "part", "unknown", "no") if k in needs.values()]
             lines.append(("", [("b", L["match"] + ": ", None)] + inline("; ".join(groups))))
         if p.get("terms"):
             lines.append(("", [("b", L["if"] + ": ", None)] + inline(p["terms"])))
@@ -643,15 +649,17 @@ def compose(search, data, L):
             ("li", [("", (inline(defang(f["text"])) if norm(f["url"]) in bad else inline(f["text"])) + [("t", " (", None), fact_link(f),
                                               ("t", f", {day(f.get('checked'), L)})", None)])], None)
             for f in data["facts"] if f.get("section") == section]))
-    parts.append((L["watch"], [
-        ("li", [("", [("a", str(s["name"]), s["url"])] + inline(": " + sentence(s["again"], s.get("looked"))))], None)
-        for s in data["sources"] if s.get("again")]))
+    watch = [(s, s.get("again") or (L["every"].format(days=s["every"]) if re.fullmatch(r"[1-9]\d{0,2}", str(s.get("every") or "")) else ""))
+             for s in data["sources"]]
+    parts.append((L["watch"], [("li", [("", [("a", str(s["name"]), s["url"])] + inline(": " + sentence(often, s.get("looked"))))], None)
+                               for s, often in watch if often]))
 
     def refused(r):
         if scam(r):
             return [("t", defang(r["name"]) + ": " + defang(r.get("why") or "") + f" ({L['scam']})", None)]
+        who = f" — {r['company']}" if r.get("company") and firm(r["company"]) not in firm(r["name"]) else ""
         return [("a", str(r["name"]), r["url"]),
-                ("t", ": " + (f"{L['late']} {day(r['deadline'], L)}" if r.get("late") else str(r.get("why", ""))), None)]
+                ("t", who + ": " + (f"{L['late']} {day(r['deadline'], L)}" if r.get("late") else str(r.get("why", ""))), None)]
 
     parts.append((L["rejected"], [("li", [("", refused(r))], None) for r in data["rejected"]]))
     parts.append((L["gaps"], own_text(search, "gaps.md", refs)))

@@ -224,6 +224,21 @@ def by_list(url, path=RULES):
     return (state, f"{row['why']} (проверено {row['checked']}: {row['source']})") if state else ("", "")
 
 
+# Сайты, которые сами просят проверять одну вакансию через свой API, а не открывать её страницу.
+SINGLE = ((r"himalayas\.app(/companies/[\w%.-]+/jobs/[\w%.-]+)/?", r"https://himalayas.app/jobs/api\1"),
+          (r"jobicy\.com/jobs/(\d{1,15})(?:-[^?#]*)?/?", r"https://jobicy.com/api/jobs?jobId=\1"))
+
+
+def instead(url):
+    """Адрес той же вакансии в API сайта, если такой описан; иначе прежний адрес."""
+    address = host_of(url).removeprefix("www.") + path_of(url).split("?")[0]
+    for page, api in SINGLE:
+        m = re.fullmatch(page, address)
+        if m and ".." not in address:
+            return m.expand(api)
+    return url
+
+
 def posted(text, seen):
     """None - текста хватает; True - текста мало, но вакансия лежит в разметке; False - страница пуста."""
     if seen and (len(seen) >= 400 or "<html" not in text[:3000].lower()):
