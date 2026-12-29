@@ -16,11 +16,11 @@
   {"site": "headhunter.ge", "why": "соглашение, пункт 9.7: не допускается читать сайт скриптами и роботами", "source": "https://tbilisi.headhunter.ge/oferta", "checked": "2026-12-29"},
   {"site": "t.me", "why": "условия Telegram: сбор данных программами запрещён", "source": "https://telegram.org/tos", "checked": "2026-12-29"},
   {"site": "jobicy.com", "why": "условия, пункт 7.2(e): собирать данные можно только через API", "source": "https://jobicy.com/terms-and-conditions", "checked": "2026-12-29"},
-  {"site": "staff.am", "why": "условия: собирать данные программами без разрешения нельзя", "source": "https://staff.am/terms-of-use", "checked": "2026-12-29"},
+  {"site": "staff.am", "why": "условия: собирать данные программами без разрешения нельзя («to scrape, strip, or mine data from staff.am without our express written permission»)", "source": "https://staff.am/terms-of-use", "checked": "2026-12-29"},
   {"site": "job.am", "why": "условия: автоматический сбор данных запрещён", "source": "https://job.am/terms", "checked": "2026-12-29"},
-  {"site": "helloworld.rs", "why": "условия: любое автоматическое использование запрещено", "source": "https://www.helloworld.rs/public/docs/uslovi-koriscenja-2024.pdf", "checked": "2026-12-29"},
-  {"site": "infostud.com", "why": "условия: любое автоматическое использование запрещено", "source": "https://nalog.infostud.com/privatnost-uslovi", "checked": "2026-12-29"},
-  {"site": "justjoin.it", "why": "условия, пункт 11.3 редакции 14.07.2026 (по стороннему пересказу; сами условия закрыты robots.txt): автоматический сбор без письменного согласия запрещён", "source": "https://ekspertodsztucznejinteligencji.pl/odpowiedzi/ile-zarabia-ekspert-od-ai", "checked": "2026-12-29"}
+  {"site": "helloworld.rs", "why": "условия 2024 года: любое автоматическое использование запрещено («bilo koje automatsko korišćenje sistema»)", "source": "https://www.helloworld.rs/public/docs/uslovi-koriscenja-2024.pdf", "checked": "2026-12-29"},
+  {"site": "infostud.com", "why": "условия: любое автоматическое использование запрещено («bilo koje automatsko korišćenje sistema»)", "source": "https://nalog.infostud.com/privatnost-uslovi", "checked": "2026-12-29"},
+  {"site": "justjoin.it", "why": "копия условий, пункт 9.3: «no one may automatically extract any data from the Website without our express written consent». По стороннему пересказу запрет есть и в пункте 11.3 редакции 14.07.2026", "source": "https://www.lawinsider.com/pl/contracts/86xCxxWObpQ", "checked": "2026-12-29"}
  ],
  "open": [
   {"site": "opendata.trudvsem.ru/api/", "why": "сайт сам описал этот адрес для программ", "source": "https://trudvsem.ru/opendata/api", "checked": "2026-12-28"},
