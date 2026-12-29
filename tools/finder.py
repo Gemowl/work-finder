@@ -9,7 +9,7 @@
   finder.py status <поиск>                       сколько найдено, что с темами, какие вопросы ждут
   finder.py check <поиск> [<номер>]              ошибки в записях
   finder.py robots <адрес> [<адрес> ...] [--visit]   можно ли программе читать страницу
-  finder.py read <адрес> [--find <слово>] [--links] [--part 2]   спросить разрешение и прочитать
+  finder.py read <адрес> [--find <слово>] [--links] [--part 2] [--chosen]   спросить разрешение и прочитать
   finder.py site [<сайт> [skip|self|open] [why=robots]]   выбор человека по закрытым сайтам
   finder.py links <поиск> [--rank 1]             открываются ли ссылки мест
   finder.py report <поиск>                       собрать один документ: docx, html и md
@@ -312,7 +312,7 @@ def cmd_robots(a):
     worst = 0
     for url in a.urls:
         state, why = checker.verdict(url, a.visit)
-        choice = access.Access(SEARCHES, today(), alone).choice(url) if state == "closed" else None
+        choice = access.Access(SEARCHES, today(), alone).known(url) if state == "closed" else None
         if choice:
             why += f"; выбор человека: {access.PICKS[choice['pick']]}"
         print(f"{MARK[state]} | {url} | {why}")
@@ -353,20 +353,21 @@ def cmd_site(a):
         print(tell(access.choose(SEARCHES, site, a.pick, today(), why)))
 
 
-def reader(agent="all"):
+def reader(agent="all", chosen=True):
     checker = robots.Checker(agent)
     checker.access = access.Access(SEARCHES, today(), alone)
+    checker.access.allowed = chosen
     return checker
 
 
 def cmd_read(a):
-    checker = reader(a.agent)
+    checker = reader(a.agent, a.chosen)
     state, why, text = checker.page(a.url, limit=3_000_000, wait=90)
     if state != "open":
         choice = checker.access.choice(a.url) if state == "closed" else None
-        if choice and not why.count("человек разрешил"):
-            why += f"; выбор человека: {access.PICKS[choice['pick']]}" + (
-                f", {access.VIAS[choice['via']]}" if choice["pick"] == "open" else "")
+        if choice and "человек разрешил" not in why:
+            how = {**access.VIAS, "wait": "если сайт поручен тебе, добавь --chosen"}.get(choice["via"])
+            why += f"; выбор человека: {access.PICKS[choice['pick']]}" + (f", {how}" if choice["pick"] == "open" else "")
         print(f"{MARK[state]} | {a.url} | {why}")
         return 1
     if text.startswith("%PDF") or "\0" in text[:2000]:
@@ -675,6 +676,7 @@ def main(argv=None):
     s = add("read", cmd_read, "url")
     s.add_argument("--find", default="", help="только строки с этим словом")
     s.add_argument("--links", action="store_true", help="ссылки со страницы вместо текста")
+    s.add_argument("--chosen", action="store_true", help="читать закрытый сайт, который человек разрешил, а координатор поручил тебе")
     s.add_argument("--part", type=int, default=1, help="какая часть длинной страницы, с первой")
     s.add_argument("--agent", choices=("claude", "openai", "all"), default="all")
     s = add("links", cmd_links, "search")

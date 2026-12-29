@@ -81,8 +81,14 @@ class Access:
         self.home, self.today, self.lock, self.sleep, self.clock = Path(home), today, lock, sleep, clock
         self.store = self.home / ".visits"
 
-    def choice(self, url):
+    allowed = True  # False - этот запуск выбор знает, но сам закрытое не открывает: сайт читает один назначенный чат
+
+    def known(self, url):
         return look_up(load(self.home)[0], url) if (self.home / FILE).is_file() else None
+
+    def choice(self, url):
+        c = self.known(url)
+        return {**c, "via": "wait"} if c and c["pick"] == "open" and c["via"] == "read" and not self.allowed else c
 
     def book(self):
         try:

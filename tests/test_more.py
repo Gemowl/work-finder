@@ -45,18 +45,20 @@ class Closed(Base):
         return [u for u, b in self.asked if not u.endswith("robots.txt")]
 
     def test_only_chosen_site_is_read(self):
-        self.assertEqual(1, self.run_it("read", A + "/jobs")[0])
+        self.assertEqual(1, self.run_it("read", A + "/jobs", "--chosen")[0])
         self.assertFalse(self.home.exists())
         for pick in ("skip", "self"):
             self.run_it("site", A + "/jobs", pick)
-            self.assertEqual(1, self.run_it("read", A + "/jobs")[0])
+            self.assertEqual(1, self.run_it("read", A + "/jobs", "--chosen")[0])
         self.assertEqual([], self.opened())
         self.assertEqual(0, self.run_it("site", "www.board.example.org", "open", "why=robots")[0])
-        code, text = self.run_it("read", A + "/jobs")
+        self.assertIn("--chosen", self.run_it("read", A + "/jobs")[1])
+        self.assertEqual([], self.opened())
+        code, text = self.run_it("read", A + "/jobs", "--chosen")
         self.assertEqual(0, code)
         self.assertIn("прочитано по решению человека 2026-12-28", text)
         self.assertIn((A + "/jobs", True), self.asked)
-        self.assertEqual(1, self.run_it("read", B + "/jobs")[0])
+        self.assertEqual(1, self.run_it("read", B + "/jobs", "--chosen")[0])
         self.assertEqual([A + "/jobs"], self.opened())
         self.assertIn("board.example.org | open", self.run_it("site")[1])
         self.assertIn("board.example.org | open | 2026-12-28", (self.home / "closed-sites.md").read_text(encoding="utf-8"))
@@ -64,9 +66,9 @@ class Closed(Base):
     def test_move_elsewhere_keeps_other_rules(self):
         self.run_it("site", A, "open")
         self.answers[A + "/jobs"] = (302, B + "/jobs")
-        self.assertEqual(1, self.run_it("read", A + "/jobs")[0])
+        self.assertEqual(1, self.run_it("read", A + "/jobs", "--chosen")[0])
         self.answers[A + "/jobs"] = (302, "http://127.0.0.1/admin")
-        self.assertEqual(1, self.run_it("read", A + "/jobs")[0])
+        self.assertEqual(1, self.run_it("read", A + "/jobs", "--chosen")[0])
         self.assertNotIn(B + "/jobs", self.opened())
         self.assertNotIn("http://127.0.0.1/admin", self.opened())
         for wrong in ("localhost", "com", "co.uk", "127.0.0.1"):
@@ -75,7 +77,7 @@ class Closed(Base):
     def test_login_captcha_paid_stay_out(self):
         for why in ("login", "captcha"):
             self.assertIn("браузер", self.run_it("site", A, "open", "why=" + why)[1])
-            self.assertEqual(1, self.run_it("read", A + "/jobs")[0])
+            self.assertEqual(1, self.run_it("read", A + "/jobs", "--chosen")[0])
         self.run_it("site", A, "self", "why=paid")
         self.assertEqual(2, self.run_it("site", A, "open")[0])
         self.assertEqual([], self.opened())
@@ -84,7 +86,7 @@ class Closed(Base):
             self.answers[A + "/x"] = answer
             for old in (self.home / ".visits").glob("*.json"):
                 old.unlink()
-            code, text = self.run_it("read", A + "/x")
+            code, text = self.run_it("read", A + "/x", "--chosen")
             self.assertEqual(1, code, answer)
             self.assertIn("браузер", text)
 
@@ -92,18 +94,18 @@ class Closed(Base):
         self.run_it("site", A, "open")
         for i in range(access.MOST + 1):
             self.answers[f"{A}/{i}"] = (200, PAGE)
-        self.run_it("read", A + "/0")
-        self.assertEqual(0, self.run_it("read", A + "/0", "--links")[0])
+        self.run_it("read", A + "/0", "--chosen")
+        self.assertEqual(0, self.run_it("read", A + "/0", "--links", "--chosen")[0])
         self.assertEqual(1, len(self.opened()))
         for i in range(1, access.MOST):
-            self.assertEqual(0, self.run_it("read", f"{A}/{i}")[0])
+            self.assertEqual(0, self.run_it("read", f"{A}/{i}", "--chosen")[0])
         self.assertTrue(self.slept and self.slept[0] > 4)
-        self.assertIn("предел исчерпан", self.run_it("read", f"{A}/{access.MOST}")[1])
+        self.assertIn("предел исчерпан", self.run_it("read", f"{A}/{access.MOST}", "--chosen")[1])
 
     def test_unclear_line_opens_nothing(self):
         self.home.mkdir()
         (self.home / "closed-sites.md").write_text("board.example.org | открыть всё равно | вчера\n", encoding="utf-8")
-        self.assertEqual(1, self.run_it("read", A + "/jobs")[0])
+        self.assertEqual(1, self.run_it("read", A + "/jobs", "--chosen")[0])
         self.assertIn("НЕ ПОНЯЛ", self.run_it("site")[1])
 
     def test_daily_limit_of_a_site(self):
@@ -111,8 +113,8 @@ class Closed(Base):
                                           "limits": [{"site": "board.example.org/api", "daily": 2, "why": "редко", "source": "y"}]}))
         for i in range(3):
             self.answers[f"{A}/api/{i}"] = (200, '{"jobs": []}')
-        self.assertEqual([0, 0, 0], [self.run_it("read", f"{A}/api/{i}")[0] for i in (0, 0, 1)])
-        code, text = self.run_it("read", A + "/api/2")
+        self.assertEqual([0, 0, 0], [self.run_it("read", f"{A}/api/{i}", "--chosen")[0] for i in (0, 0, 1)])
+        code, text = self.run_it("read", A + "/api/2", "--chosen")
         self.assertEqual(1, code)
         self.assertIn("2 обращений", text)
 

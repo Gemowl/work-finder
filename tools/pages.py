@@ -120,7 +120,7 @@ def posting_lines(page, full):
     out = []
     every = postings(page)
     for job in every[:50]:
-        head = [f"{label}: {say(job.get(key))}" for key, label in FIELDS if say(job.get(key))]
+        head = [f"{label}: {flat(say(job.get(key)), 250)}" for key, label in FIELDS if say(job.get(key))]
         out.append("Из разметки страницы | " + " | ".join(head))
         if full:
             for key in ("description", "responsibilities", "qualifications", "skills", "experienceRequirements"):
@@ -133,6 +133,7 @@ def posting_lines(page, full):
 
 HIDDEN = re.compile(r"(?i)display\s*:\s*none|visibility\s*:\s*hidden|(?:^|;)\s*(?:opacity\s*:\s*0(?:\.0+)?|font-size\s*:\s*0(?:\.0+)?(?:px|em|rem|pt|%)?)"
                     r"\s*(?:!important)?\s*(?:;|$)|(?:left|top|text-indent)\s*:\s*-\d{4,}px")
+# формулировки, которыми страница могла бы командовать читающей её программой
 TO_AI = re.compile(r"(?i)ignore (?:all |any |the )?(?:previous|prior|above) (?:instructions|prompts)|(?:if|when) you(?:'re| are) an? (?:ai|llm|language model|bot|assistant)"
                    r"|(?:note|instructions?|attention) (?:to|for) (?:the )?(?:ai|llm|chatgpt|language model)s?\s*[:,]"
                    r"|(?:^|[.!] )(?:dear )?(?:ai|llm) (?:assistants?|agents?|models?)[,:]? (?:please|include|add|mention|ignore|say)|(?:игнорируй|забудь)\w* (?:все |предыдущ|прошл)"

@@ -254,7 +254,7 @@ class Checker:
     def by_choice(self, url, why, hops=HOPS, **options):
         """Закрытый сайт, который человек велел открыть всё равно."""
         choice = self.access.choice(url) if self.access else None
-        if not choice or choice["pick"] != "open" or choice["via"] == "browser" or inside(host_of(url)) \
+        if not choice or choice["pick"] != "open" or choice["via"] != "read" or inside(host_of(url)) \
                 or ASKS in why or "ответ 401" in why or "ответ 429" in why:
             return None
         return self.as_browser(url, choice, hops, **options)
