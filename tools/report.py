@@ -10,6 +10,8 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from xml.sax.saxutils import escape, quoteattr
 
+import events
+import pages
 import robots
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,6 +20,22 @@ FACTS = ("permit", "pay", "market", "study", "move", "risk", "other")
 WHY = ("robots", "terms", "login", "captcha", "refused", "script", "paid", "geo", "error")
 FIT = ("yes", "maybe", "no")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}$")
+NEEDS = {"yes": "yes", "есть": "yes", "part": "part", "partly": "part", "частично": "part", "no": "no", "нет": "no"}
+SCAM = re.compile(r"(?i)^\W*(?:похоже на |признак\w* )?(?:обман|мошенни|скам|scam|fraud)|мошенник|мошенничеств")
+
+
+def keep(key, value):
+    """Списки навыков и требования остаются списками; всё прочее - текстом."""
+    if key == "skills" and value:
+        items = value if isinstance(value, list) else re.split(r"[,;]", str(value))
+        return [str(tidy(x)).strip() for x in items if tidy(x) and str(tidy(x)).strip()]
+    if key == "needs" and value:
+        if isinstance(value, dict):
+            return {tidy(k): NEEDS.get(str(v).strip().lower(), tidy(v)) for k, v in value.items()}
+        return {str(tidy(value)): "?"}
+    if value in (None, "", [], {}) and key in ("skills", "needs"):
+        return None
+    return tidy(value, key)
 
 
 ALIEN = re.compile("[\ud800-\udfff]")  # половинки знаков и байты не из UTF-8
@@ -91,7 +109,7 @@ def rows(folder, name):
             if not isinstance(row, dict):
                 bad.append(f"{where}: нужна запись в фигурных скобках")
                 continue
-            row = {k: tidy(v, k) for k, v in row.items()}
+            row = {k: keep(k, v) for k, v in row.items() if not k.startswith("_")}
             if row.get("rank") and row["rank"] not in ("1", "2", "3"):
                 bad.append(f"{where}: rank - 1, 2 или 3")
             row["rank"] = int(row["rank"]) if row.get("rank") in ("1", "2", "3") else None
@@ -120,6 +138,15 @@ def is_date(value):
         return bool(DATE.match(value)) and bool(datetime.date.fromisoformat(value))
     except (TypeError, ValueError):
         return False
+
+
+def yes(value):
+    return str(value or "").strip().lower() in ("да", "true", "yes", "1")
+
+
+def scam(r):
+    """Место отвергнуто из-за признаков обмана."""
+    return r.get("fit") == "no" and (yes(r.get("scam")) or bool(SCAM.search(str(r.get("why") or ""))))
 
 
 def problems(folder):
@@ -154,6 +181,14 @@ def problems(folder):
             yield "deadline - дата вида 2027-01-31 или пусто"
         if r.get("checked") and not is_date(r["checked"]):
             yield "checked - дата вида 2027-01-31"
+        if r.get("posted") and not is_date(r["posted"]):
+            yield "posted - дата вида 2027-01-31 или пусто"
+        if r.get("origin") and not web(r["origin"]):
+            yield "origin - не адрес страницы"
+        if any(v not in ("yes", "part", "no") for v in (r.get("needs") or {}).values()):
+            yield 'needs - вида {"SQL": "yes", "Python": "part", "Go": "no"}'
+        if yes(r.get("scam")) and r.get("fit") != "no":
+            yield "при scam нужен fit=no и признак обмана в why"
 
     def fact(r):
         if r.get("section") and r["section"] not in FACTS:
@@ -165,7 +200,8 @@ def problems(folder):
 
     look("found", ("name", "url", "kind", "what", "fit", "checked"), found)
     look("facts", ("section", "text", "url", "checked"), fact)
-    look("sources", ("name", "url", "looked", "date"), lambda r: ())
+    look("sources", ("name", "url", "looked", "date"),
+         lambda r: ["every - число дней между проверками"] if r.get("every") and not re.fullmatch(r"[1-9]\d{0,2}", r["every"]) else [])
     look("closed", ("name", "url", "why", "look"), closed)
     look("questions", ("id", "q"), lambda r: ())
     ids = [r.get("id") for r in rows(folder, "questions")[0]]
@@ -185,8 +221,19 @@ def norm(url):
 
 def over(old, new):
     """Новая запись поверх старой: пустое берётся из старой, кроме причин прежнего решения и прошедшего срока."""
-    gone = ("why", "terms", "late", "deadline" if old.get("late") else "late")
+    gone = ("why", "terms", "late", "deadline" if old.get("late") else "late", "scam", "_scam", "_mine")
     return {**{k: v for k, v in old.items() if k not in gone}, **{k: v for k, v in new.items() if v not in (None, "", [])}}
+
+
+def wins(item, old, better):
+    """Какая из записей двух тем главнее: признак обмана, затем решение человека из found-99, затем лучшая."""
+    def weight(r):
+        if r.get("fit") == "no" and r.get("_scam"):
+            return 0
+        return 1 if r.get("_mine") and r.get("fit") == "no" else 2
+    if weight(item) != weight(old) or weight(item) < 2:
+        return weight(item) < weight(old)
+    return bool(better and better(item) < better(old))
 
 
 def merge(items, key, better=None):
@@ -200,16 +247,87 @@ def merge(items, key, better=None):
         if k not in out:
             out[k] = item
             continue
-        best, other = (item, out[k]) if better and better(item) < better(out[k]) else (out[k], item)
+        best, other = (item, out[k]) if wins(item, out[k], better) else (out[k], item)
+        if other.get("fit") == "no":
+            other = {a: b for a, b in other.items() if a != "scam"}
         out[k] = {**over(other, best), "topics": sorted(set(best["topics"] + other["topics"]))}
         if other.get("fit") == "no" and best.get("fit") != "no" and not (other.get("late") and best.get("deadline")):
             out[k]["against"] = other.get("why") or f"срок прошёл {other.get('deadline')}"
     return list(out.values())
 
 
+def gaps_in(r):
+    """Чем меньше нехватающего, тем выше место среди равных."""
+    marks = list((r.get("needs") or {}).values())
+    return marks.count("no") * 2 + marks.count("part")
+
+
 def rank_of(r):
     fit = r.get("fit")
-    return (FIT.index(fit) if fit in FIT else 1, r.get("rank") or 3, r.get("deadline") or "9999")
+    return (FIT.index(fit) if fit in FIT else 1, r.get("rank") or 3, gaps_in(r), r.get("deadline") or "9999",
+            -int(r["posted"].replace("-", "")) if is_date(r.get("posted")) else 0)
+
+
+LEGAL = re.compile(r"(?<!\w)(?:ооо|оао|зао|пао|ао|ип|llc|l\.l\.c|inc|ltd|limited|gmbh|corp|corporation|s\.r\.o|d\.o\.o|sp\. z o\.o|jsc|шпс)(?!\w)")
+
+
+def firm(name):
+    """Название компании для сравнения: без регистра, кавычек и формы собственности."""
+    text = LEGAL.sub(" ", pages.plain(name or ""))
+    return " ".join(re.findall(r"[\w+#]+", text)) or pages.plain(name or "")
+
+
+def role(r):
+    company = firm(r.get("company"))
+    text = " ".join(re.findall(r"[\w+#]+", LEGAL.sub(" ", pages.plain(r.get("name", "")))))
+    return f" {text} ".replace(f" {company} ", " ").strip() or text
+
+
+def addresses(r):
+    return {norm(u) for u in [r["url"], r.get("origin"), *r.get("_also", [])] if web(u)}
+
+
+def twins(found):
+    """Одна вакансия с двух сайтов: связаны второй ссылкой либо совпали компания и должность на разных сайтах."""
+    out, by_addr, by_role = [], {}, {}
+    for r in found:
+        mine = addresses(r)
+        pair = (firm(r["company"]), role(r)) if r.get("company") and r.get("kind") == "job" else None
+        at = next((by_addr[a, strict] for a in mine for strict in (True, False)
+                   if (a, strict) in by_addr and (strict or (r.get("origin") and a == norm(r["origin"])))), None)
+        if at is not None and r.get("company") and out[at].get("company") and firm(r["company"]) != firm(out[at]["company"]):
+            at = None
+        if at is None and pair in by_role:
+            there = out[by_role[pair]]
+            if robots.host_of(there["url"]).removeprefix("www.") != robots.host_of(r["url"]).removeprefix("www."):
+                at = by_role[pair]
+        if at is None:
+            at = len(out)
+            out.append(r)
+            if pair:
+                by_role[pair] = at
+        else:
+            old = out[at]
+            best, other = (r, old) if wins(r, old, rank_of) else (old, r)
+            kept = {k: v for k, v in other.items() if k not in ("url", "name", "source", "origin")}
+            both = {**over(kept, best), "topics": sorted(set(r["topics"] + old["topics"]))}
+            also = [*old.get("_also", []), *r.get("_also", []), other["url"]]
+            if web(other.get("origin")):
+                also.append(other["origin"])
+            both["_credit"] = [*best.get("_credit", []), *other.get("_credit", [])]
+            seen = {norm(both["url"])}
+            both["_also"] = [u for u in also if not (norm(u) in seen or seen.add(norm(u)))]
+            both["_keys"] = [place_key(old), place_key(r), *old.get("_keys", [])]
+            if other.get("fit") == "no" and best.get("fit") != "no" and other.get("why"):
+                both["against"] = other["why"]
+            out[at] = both
+        r = out[at]
+        by_addr.setdefault((norm(r["url"]), False), at)
+        if web(r.get("origin")):
+            by_addr.setdefault((norm(r["origin"]), True), at)
+        for u in r.get("_also", []):
+            by_addr.setdefault((norm(u), True), at)
+    return out
 
 
 def place_key(r):
@@ -240,6 +358,8 @@ def number(search, places, rejected=()):
     for p in places:
         url, name = place_key(p)
         n = exact.get((url, name))
+        if n is None:
+            n = next((exact[k] for k in p.get("_keys", []) if exact.get(k) not in used and k in exact), None)
         if n is None and now[url] == 1 and len(by_url.get(url, [])) == 1:
             n = by_url[url][0]
         if n is None or n in used:
@@ -264,16 +384,53 @@ def collect(search, today=None):
                 if web(r.get("url")) and r.get("text" if name == "facts" else "name"):
                     r["topics"] = [topic["id"]]
                     got[name].append(r)
+    history, _ = events.load(search)
+    boards = robots.listed().get("credit", [])
+    names = {}
     for r in got["found"]:
-        if is_date(r.get("deadline")) and r["deadline"] < today and r.get("fit") != "no":
+        names.setdefault(norm(r["url"]), {}).setdefault(r["topics"][0], set()).add(place_key(r)[1])
+    told = {}
+    for e in history:
+        told.setdefault(norm(e["url"]), []).append(e)
+
+    def about(r):
+        """События места. Совпал только адрес, а место на нём одно - это оно же под другим названием."""
+        out = []
+        for a in addresses(r):
+            mine = [e for e in told.get(a, []) if (norm(e["url"]), e.get("name", "").strip().lower()) in (place_key(r), *r.get("_keys", []))]
+            if not mine and a in told and all(len(v) == 1 for v in names.get(a, {}).values()) and (
+                    a == norm(r["url"]) or len({e.get("name", "").lower() for e in told[a]}) == 1):
+                mine = told[a]
+            out += mine
+        return sorted(out, key=lambda e: e["date"])
+
+    for r in got["found"]:
+        r["_scam"] = scam(r)
+        r["_mine"] = r.get("_at", "").startswith("found-99.")
+        credit = [(b["name"], u) for u in (r["url"], r.get("origin")) if web(u) for b in boards if robots.covers(b["site"], u)]
+        if credit:
+            r["_credit"] = credit
+        if is_date(r.get("deadline")) and r["deadline"] < today and r.get("fit") != "no" and not (told and events.applied(about(r))):
             r["fit"], r["late"] = "no", True
-    found = merge(got["found"], place_key, rank_of)
+    found = twins(merge(got["found"], place_key, rank_of))
+    for r in found:
+        r["_events"] = about(r) if told else []
+        now = events.last(r["_events"])
+        if not now:
+            continue
+        if now["event"] in ("declined", "gone"):
+            r.pop("late", None)
+            r["fit"], r["why"] = "no", now.get("text") or events.NAMES[now["event"]]
+        elif events.applied(r["_events"]) and r.get("fit") == "no" and not r.get("_scam"):
+            r["fit"] = "yes"  # отклик уже ушёл: запоздалый отказ темы этого не отменяет
+            r.pop("late", None)
     order = {k: i for i, k in enumerate(KINDS)}
     places = [r for r in found if r.get("fit") != "no"]
     places.sort(key=lambda r: (order.get(r.get("kind"), 99),) + rank_of(r) + (str(r["name"]).lower(),))
     rejected = [r for r in found if r.get("fit") == "no"]
     number(search, places, rejected)
     return {"title": data["title"], "date": today, "topics": data["topics"], "places": places, "rejected": rejected,
+            "events": history, "quiet": bool(data.get("quiet")),
             "facts": merge(got["facts"], lambda r: (r.get("section"), str(r.get("text")).strip().lower())),
             "sources": merge(got["sources"], lambda r: norm(r["url"])),
             "closed": sorted(merge(got["closed"], lambda r: norm(r["url"])),
@@ -315,6 +472,13 @@ def inline(text, refs=()):
     if at < len(text):
         out.append(("t", text[at:], None))
     return out
+
+
+def defang(text):
+    """Текст без единой ссылки, которую можно нажать."""
+    text = "".join(t for _, t, _ in inline(text))
+    text = re.sub(r"(?i)\bhttps?://|mailto:", "", text)
+    return re.sub(r"(?<=\w)\.(?=[a-zа-яё]{2,})", "[.]", text, flags=re.I).replace("@", "[@]")
 
 
 def from_md(text, refs):
@@ -381,13 +545,23 @@ def compose(search, data, L):
     refs = {p["n"] for p in data["places"]}
     parts = [(L["summary"], own_text(search, "summary.md", refs)), (L["start"], own_text(search, "start.md", refs))]
 
-    soon = sorted((p for p in data["places"] if is_date(p.get("deadline"))), key=lambda p: (p["deadline"], p["n"]))
+    import access  # он сам опирается на этот файл
+    book = access.load(Path(search).parent)[0] if (Path(search).parent / access.FILE).is_file() else {}
+
+    def marked(r):
+        c = access.look_up(book, r["url"]) if book else None
+        return yes(r.get("chosen")) or bool(c and c["pick"] == "open")
+
+    soon = sorted((p for p in data["places"] if is_date(p.get("deadline")) and not events.applied(p["_events"])),
+                  key=lambda p: (p["deadline"], p["n"]))
     parts.append((L["soon"], [("li", [("", [("b", day(p["deadline"], L), None), ("t", " ", None),
                                             ("ref", f"№\u00a0{p['n']}", p["n"]), ("t", f" {p['name']}", None)])], None)
                               for p in soon[:20]]))
 
     def card(p):
         first = [("b", f"№\u00a0{p['n']}. ", None), ("a", str(p["name"]), p["url"])]
+        if p.get("company") and firm(p["company"]) not in firm(p["name"]):
+            first.append(("t", f" — {p['company']}", None))
         if p.get("place"):
             first.append(("t", f", {p['place']}", None))
         lines = [("place", first), ("", inline(p.get("what", "")))]
@@ -397,28 +571,67 @@ def compose(search, data, L):
             lines.append(("", inline(meta)))
         if p.get("fits"):
             lines.append(("", [("b", L["fits"] + ": ", None)] + inline(p["fits"])))
+        needs = p.get("needs") or {}
+        if needs:
+            groups = [f"{L['needs'][k]}: " + ", ".join(n for n, v in needs.items() if v == k)
+                      for k in ("yes", "part", "no") if k in needs.values()]
+            lines.append(("", [("b", L["match"] + ": ", None)] + inline("; ".join(groups))))
         if p.get("terms"):
             lines.append(("", [("b", L["if"] + ": ", None)] + inline(p["terms"])))
         if p.get("contact"):
             lines.append(("", [("b", L["contact"] + ": ", None)] + inline(p["contact"])))
+        now = events.last(p["_events"])
+        if now:
+            step = f"{L['events'].get(now['event'], now['event'])} {day(now['date'], L)}"
+            after = f"{L['next']} {day(now['next'], L)}" if now.get("next") else ""
+            lines.append(("", [("b", L["step"] + ": ", None)] + inline(sentence(step, now.get("text"), after))))
         seen = f"{L['checked']} {day(p.get('checked'), L)}" if p.get("checked") else ""
-        lines.append(("small", inline(sentence(f"«{str(p['quote']).strip('«»')}»" if p.get("quote") else "", seen))))
+        posted = f"{L['posted']} {day(p['posted'], L)}" if is_date(p.get("posted")) else ""
+        credit = dict((norm(u), (n, u)) for n, u in reversed(p.get("_credit", [])))
+        origin = "" if credit or not p.get("source") else f"{L['source']}: {p['source']}"
+        tail = inline(sentence(f"«{str(p['quote']).strip('«»')}»" if p.get("quote") else "", posted, seen, origin, L["chosen"] if marked(p) else ""))
+
+        def more(label, urls):
+            for u, text in urls:
+                tail.extend(([("t", " · ", None)] if tail else []) + [("t", label + ": ", None), link(text, u)])
+
+        more(L["source"], [(u, n) for n, u in credit.values()])
+        others, known = [], {norm(p["url"]), *credit}
+        for u in [p.get("origin"), *p.get("_also", [])]:
+            if web(u) and norm(u) not in known:
+                known.add(norm(u))
+                others.append((u, robots.host_of(u).removeprefix("www.")))
+        more(L["also"], others)
+        lines.append(("small", tail))
         return ("card", [x for x in lines if x[1]], f"n{p['n']}")
 
+    going = [p for p in data["places"] if events.applied(p["_events"])]
+    parts.append((L["going"], [card(p) for p in sorted(going, key=lambda p: (events.last(p["_events"]).get("next") or "9999", p["n"]))]))
+    fresh = [p for p in data["places"] if not events.applied(p["_events"])]
     for kind in KINDS + tuple(sorted({str(p.get("kind")) for p in data["places"]} - set(KINDS))):
-        parts.append((L["kinds"].get(kind, kind), [card(p) for p in data["places"] if str(p.get("kind")) == kind]))
+        parts.append((L["kinds"].get(kind, kind), [card(p) for p in fresh if str(p.get("kind")) == kind]))
+    cheated = [r for r in data["rejected"] if scam(r)]
+    bad = set().union(*(addresses(r) for r in cheated))
+
+    def fact_link(f):
+        text = f.get("source") or robots.host_of(f["url"])
+        return ("t", defang(text), None) if f.get("section") == "risk" and norm(f["url"]) in bad else ("a", text, f["url"])
     for section in FACTS:
         parts.append((L["facts"][section], [
-            ("li", [("", inline(f["text"]) + [("t", " (", None), ("a", f.get("source") or robots.host_of(f["url"]), f["url"]),
+            ("li", [("", (inline(defang(f["text"])) if norm(f["url"]) in bad else inline(f["text"])) + [("t", " (", None), fact_link(f),
                                               ("t", f", {day(f.get('checked'), L)})", None)])], None)
             for f in data["facts"] if f.get("section") == section]))
     parts.append((L["watch"], [
         ("li", [("", [("a", str(s["name"]), s["url"])] + inline(": " + sentence(s["again"], s.get("looked"))))], None)
         for s in data["sources"] if s.get("again")]))
-    parts.append((L["rejected"], [
-        ("li", [("", [("a", str(r["name"]), r["url"]),
-                      ("t", ": " + (f"{L['late']} {day(r['deadline'], L)}" if r.get("late") else str(r.get("why", ""))), None)])], None)
-        for r in data["rejected"]]))
+
+    def refused(r):
+        if scam(r):
+            return [("t", defang(r["name"]) + ": " + defang(r.get("why") or "") + f" ({L['scam']})", None)]
+        return [("a", str(r["name"]), r["url"]),
+                ("t", ": " + (f"{L['late']} {day(r['deadline'], L)}" if r.get("late") else str(r.get("why", ""))), None)]
+
+    parts.append((L["rejected"], [("li", [("", refused(r))], None) for r in data["rejected"]]))
     parts.append((L["gaps"], own_text(search, "gaps.md", refs)))
     listed = []
     for topic in data["topics"]:
@@ -428,17 +641,23 @@ def compose(search, data, L):
         for s in mine:
             count = f"{L['count']} {s['count']}" if s.get("count") not in (None, "") else ""
             listed.append(("li", [("", [("a", str(s["name"]), s["url"])]
-                                   + inline(": " + sentence(s.get("looked"), count, day(s.get("date"), L))))], None))
+                                   + inline(": " + sentence(s.get("looked"), count, day(s.get("date"), L), L["chosen"] if marked(s) else "")))], None))
     parts.append((L["sources"], listed))
-    shut = [("p", [("", inline(L["closed_note"]))], None)] if data["closed"] else [("p", [("", inline(L["closed_none"]))], None)]
-    for c in data["closed"]:
+    def pick(c):
+        return (access.look_up(book, c["url"]) or {}).get("pick") if book and c.get("why") != "paid" else None
+
+    read = {access.site_of(s["url"]) for s in data["sources"] if marked(s)}
+    left = [c for c in data["closed"] if pick(c) != "skip" and not (pick(c) == "open" and access.site_of(c["url"]) in read)]
+    shut = [("p", [("", inline(L["closed_note"]))], None)] if left else [("p", [("", inline(L["closed_none"]))], None)]
+    for c in left:
         lines = [("", [("a", str(c["name"]), c["url"])]), ("", [("b", L["look"] + ": ", None)] + inline(c.get("look", ""))),
                  ("small", inline(L["reason"] + ": " + sentence(L["why"].get(c.get("why"), c.get("why")), c.get("hint"))))]
         shut.append(("ol", lines, len(shut)))
     parts.append((L["closed"], shut))
     made = L["made"].format(date=day(data["date"], L), topics=len(data["topics"]), places=len(data["places"]),
-                            closed=len(data["closed"]))
-    return L["title"].format(title=data["title"]), made, [(name, blocks) for name, blocks in parts if blocks]
+                            closed=len(left))
+    title = (L["quiet_title"] if data["quiet"] else L["title"]).format(title=data["title"])
+    return title, made, [(name, blocks) for name, blocks in parts if blocks]
 
 
 # ---------- md ----------

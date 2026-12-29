@@ -2,8 +2,8 @@
 
 Правило проекта строгое: robots.txt закрыл страницу хотя бы одному имени нашего агента - закрыто.
 Агента, который ходит по просьбе человека (первое имя в NAMES), сайт не назвал - для него действует
-общий блок «*». Не удалось прочитать robots.txt - страницу не открываем. Закрытый сайт откроет
-человек. В sources/rules.json лежит то, чего в robots.txt не видно: сайты, чьи условия запрещают
+общий блок «*». Не удалось прочитать robots.txt - страницу не открываем. Что делать с закрытым сайтом,
+решает человек: без его записанного выбора он закрыт (выбор хранит access.py). В sources/rules.json лежит то, чего в robots.txt не видно: сайты, чьи условия запрещают
 чтение программами, и адреса, которые сайт сам описал для программ.
 """
 import html
@@ -17,8 +17,15 @@ import zlib
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
+import pages
+
 RULES = Path(__file__).resolve().parent.parent / "sources" / "rules.json"
 UA = "Mozilla/5.0 (compatible; job-search-helper)"
+# только для сайта, который человек сам велел открыть всё равно
+BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+           "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+           "Accept-Language": "ru,en;q=0.8", "Accept-Encoding": "gzip, deflate"}
+CHOSEN = "прочитано по решению человека"
 NAMES = {
     "claude": ("claude-user", "claude", "claude-code", "claude-web", "claude-searchbot", "claudebot", "anthropic", "anthropic-ai"),
     "openai": ("chatgpt-user", "chatgpt", "openai", "oai-searchbot", "gptbot"),
@@ -119,11 +126,11 @@ class Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch(url, limit=400_000, wait=TIMEOUT):
+def fetch(url, limit=400_000, wait=TIMEOUT, browser=False):
     """(код ответа, текст). Код 0 - сайт не ответил, вместо текста причина; код 3xx - вместо текста новый
     адрес. Страница длиннее limit байт - начало и в конце CUT. Проверка вместо страницы - 403 и ASKS."""
     try:
-        req = urllib.request.Request(ascii_url(url), headers={"User-Agent": UA, "Accept": "*/*"})
+        req = urllib.request.Request(ascii_url(url), headers=BROWSER if browser else {"User-Agent": UA, "Accept": "*/*"})
         with urllib.request.build_opener(Stay).open(req, timeout=wait) as r:
             if any(map(r.headers.get, WALL)):
                 return 403, ASKS
@@ -184,20 +191,44 @@ def inside(host):
         return host == "localhost" or host.endswith((".localhost", ".local")) or bool(re.search(r"(^|\.)(\d+|0x[\da-f]*)\.?$", host))
 
 
+def listed(path=RULES):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def covers(site, url):
+    """Относится ли строка списка к адресу. «*.example.org/api/» - этот путь на любом поддомене."""
+    site, host, path = site.lower(), host_of(url), path_of(url)
+    if site.startswith("*."):
+        base, slash, rest = site[2:].partition("/")
+        return host.endswith("." + base) and path.startswith(slash + rest)
+    address = host.removeprefix("www.") + path
+    return address.startswith(site) if "/" in site else host == site or host.endswith("." + site)
+
+
+def entry(url, states=("open", "closed"), path=RULES):
+    data = listed(path)
+    for state in states:
+        for row in data.get(state, []):
+            if covers(row["site"], url):
+                return state, row
+    return "", {}
+
+
 def by_list(url, path=RULES):
     """(open | closed | '', причина) из sources/rules.json; исключение сильнее запрета."""
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return "", ""
-    host = host_of(url)
-    address = host.removeprefix("www.") + path_of(url)
-    for state in ("open", "closed"):
-        for row in data.get(state, []):
-            site = row["site"].lower()
-            if address.startswith(site) if "/" in site else host == site or host.endswith("." + site):
-                return state, f"{row['why']} (проверено {row['checked']}: {row['source']})"
-    return "", ""
+    odd = ".." in unquote(path_of(url).split("?")[0]).replace("\\", "/").split("/")
+    state, row = entry(url, ("closed",) if odd else ("open", "closed"), path)
+    return (state, f"{row['why']} (проверено {row['checked']}: {row['source']})") if state else ("", "")
+
+
+def posted(text, seen):
+    """None - текста хватает; True - текста мало, но вакансия лежит в разметке; False - страница пуста."""
+    if seen and (len(seen) >= 400 or "<html" not in text[:3000].lower()):
+        return None
+    return len(" ".join(pages.posting_lines(text, True))) >= 200
 
 
 class Checker:
@@ -206,6 +237,64 @@ class Checker:
     def __init__(self, agent="all", get=fetch, sleep=time.sleep, rules=RULES):
         self.agent, self.get, self.sleep, self.rules = agent, get, sleep, rules
         self.cache, self.last = {}, {}
+        self.access = None  # access.Access: выбор человека по закрытым сайтам и счёт обращений
+        self.chosen = ""
+
+    def fetch_page(self, url, **options):
+        """(код, текст) или отказ в виде готового ответа, если исчерпан свой предел сайта."""
+        if self.access is None:
+            return self.ask(url, **options), None
+        row = entry(url, ("limits",), self.rules)[1]
+        if not row:
+            return self.ask(url, **options), None
+        if inside(host_of(url)):
+            return self.ask(url, **options), None
+        return self.access.limited(url, row, lambda: self.ask(url, **options))
+
+    def by_choice(self, url, why, hops=HOPS, **options):
+        """Закрытый сайт, который человек велел открыть всё равно."""
+        choice = self.access.choice(url) if self.access else None
+        if not choice or choice["pick"] != "open" or choice["via"] == "browser" or inside(host_of(url)) \
+                or ASKS in why or "ответ 401" in why or "ответ 429" in why:
+            return None
+        return self.as_browser(url, choice, hops, **options)
+
+    def as_browser(self, url, choice, hops, first=True, **options):
+        self.at = url
+        (code, text), stop = self.access.chosen(url, choice, lambda: self.ask(url, browser=True, **options), first)
+        hand = "человек разрешил, но "
+        if stop:
+            return "closed", hand + stop, ""
+        if 300 <= code < 400:
+            if not text or not hops or not re.match(r"https?://", text):
+                return "fail", "страница водит по кругу", ""
+            if re.search(r"(?i)/(?:log-?in|sign-?in|auth|account/login|checkpoint)(?:[/?#.]|$)", path_of(text)):
+                return "closed", hand + "сайт просит войти: читай встроенным браузером", ""
+            again = self.access.choice(text)
+            if again and again["site"] == choice["site"] and not inside(host_of(text)):
+                state, why, page = self.as_browser(text, choice, hops - 1, False, **options)
+            else:
+                state, why, page = self.page(text, hops - 1, **options)
+            return state, f"переехала на {text}; {why}", page
+        seen = visible(text) if code < 400 and code else ""
+        if code == 401 or re.search(r"""(?i)<input\b[^>]*type=["']?password""", text) and len(seen) < 3000:
+            return "closed", hand + "сайт просит войти: читай встроенным браузером", ""
+        if code == 429:
+            return "closed", hand + "сайт просит обращаться реже (ответ 429): остановись и вернись завтра", ""
+        if code == 403 or gate(text, seen):
+            what = (text or "ответ 403") if code == 403 else ASKS
+            return "closed", hand + f"сайт не пустил программу ({what}): попробуй встроенным браузером", ""
+        if code == 0:
+            return "fail", f"сайт не ответил: {text}", ""
+        if code in (404, 410):
+            return "fail", f"такой страницы нет (код {code}): сняли или неверный адрес", ""
+        if code >= 400:
+            return "fail", f"страница не открывается (код {code})", ""
+        if posted(text, seen) is False:
+            return "empty", hand + "текста в странице нет: читай встроенным браузером", text
+        self.chosen = choice["date"] or "да"
+        return "open", f"{CHOSEN} {choice['date']}, текста {len(seen)} знаков", text
+
 
     def ask(self, url, **options):
         host = host_of(url)
@@ -264,16 +353,27 @@ class Checker:
         """(open | empty | closed | fail, причина, текст страницы); адрес, на котором всё кончилось, - в self.at."""
         self.at = url
         state, why = self.rule(url)
+        if state == "open" and self.access and by_list(url, self.rules)[0] != "open":
+            choice = self.access.choice(url)
+            if choice and choice["why"] in ("terms", "login", "captcha", "paid"):  # запрет, о котором знает только исследователь
+                if choice["pick"] == "open" and choice["via"] == "read":
+                    return self.as_browser(url, choice, hops, **options)
+                return "closed", f"сайт закрыт ({choice['why']}), выбор человека: {choice['pick']}", ""
         if state != "open":
-            return state, why, ""
-        code, text = self.ask(url, **options)
+            other = self.by_choice(url, why, hops, **options) if state == "closed" or "robots.txt не прочитан" in why else None
+            return other or (state, why, "")
+        answer, stop = self.fetch_page(url, **options)
+        if stop:
+            return "fail", stop, ""
+        code, text = answer
         if 300 <= code < 400:
             if not text or not hops:
                 return "fail", "страница водит по кругу", ""
             state, why, page = self.page(text, hops - 1, **options)
             return state, f"переехала на {text}; {why}", page
         if code in (401, 403, 429):
-            return "closed", f"сайт отказывает программам ({text or f'ответ {code}'})", ""
+            why = f"сайт отказывает программам ({text or f'ответ {code}'})"
+            return self.by_choice(url, why, hops, **options) or ("closed", why, "")
         if code == 0:
             return "fail", f"сайт не ответил: {text}", ""
         if code in (404, 410):
@@ -284,6 +384,8 @@ class Checker:
         size = len(seen)
         if gate(text, seen):
             return "closed", f"сайт {ASKS}", ""
+        if posted(text, seen):
+            return "open", "текста на странице мало, вакансия взята из её разметки", text
         if size < 400 and "<html" in text[:3000].lower():
             return "empty", f"страница открывается, но текста в ней {size} знаков: содержимое рисует скрипт", text
         if not size:

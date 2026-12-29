@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import events  # noqa: E402
 import robots  # noqa: E402
 
 RULES = {
@@ -43,6 +44,9 @@ def private(name, text, deny):
             if what == "идентификатор" and text[:m.start()].endswith(PUBLIC_IDS):
                 continue
             bad.append(f"{name}: {what}: {m[0][:12]}…")
+    bad += [f"{name}: телефон: {x[:6]}…" for x in events.phones(text)]
+    if re.search(r"(?m)^%% finder %%", text) or re.search(r"(^|/)(\.obsidian/|events\.jsonl$|closed-sites\.md$)", name):
+        bad.append(f"{name}: личная карточка или запись поиска попала в репозиторий")
     return bad + [f"{name}: запретное слово номер {n}" for n, word in enumerate(deny, 1)
                   if re.search(rf"(?<!\w){re.escape(word)}", text, re.I)]
 
@@ -67,7 +71,12 @@ def site_rules():
     data = json.loads((ROOT / "sources" / "rules.json").read_text(encoding="utf-8"))
     return [f"sources/rules.json: {state}, {row.get('site')}: нужны site, why, source, checked"
             for state in ("open", "closed") for row in data[state]
-            if not all(row.get(k) for k in ("site", "why", "source", "checked"))]
+            if not all(row.get(k) for k in ("site", "why", "source", "checked"))] + [
+        f"sources/rules.json: limits, {row.get('site')}: нужны site, daily (число), why, source, checked"
+        for row in data.get("limits", []) if not all(row.get(k) for k in ("site", "why", "source", "checked"))
+        or not isinstance(row.get("daily"), int) or row["daily"] < 1] + [
+        f"sources/rules.json: credit, {row.get('site')}: нужны site и name" for row in data.get("credit", [])
+        if not (row.get("site") and row.get("name"))]
 
 
 def open_links():
@@ -76,7 +85,8 @@ def open_links():
     for name, word in WORDS.items():
         text = re.split(r"(?m)^## Закрыто", (ROOT / "sources" / name).read_text(encoding="utf-8"))[0]
         links = re.findall(r"`(https?://[^`]+)`", text) + re.findall(r"\]\((https?://[^)]+)\)", text)
-        out += [(name, u.replace("{слово}", word)) for u in dict.fromkeys(links) if not re.search("[<…]", u)]
+        out += [(name, u.replace("{слово}", word)) for u in dict.fromkeys(links)
+                if not re.search("[<…]", u) and not robots.entry(u, ("limits",))[0]]  # редкие обращения бережём для поиска
     return out
 
 
@@ -118,6 +128,9 @@ def main():
         if name.startswith("searches/"):
             bad.append(f"{name}: чей-то поиск попал в репозиторий")
         if path.suffix == ".png":
+            continue
+        if ".obsidian" in path.parts:
+            bad.append(f"{name}: хранилище Obsidian попало в репозиторий")
             continue
         text = path.read_text(encoding="utf-8")
         if name != "scripts/check.py":

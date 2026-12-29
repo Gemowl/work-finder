@@ -10,8 +10,14 @@
   finder.py check <поиск> [<номер>]              ошибки в записях
   finder.py robots <адрес> [<адрес> ...] [--visit]   можно ли программе читать страницу
   finder.py read <адрес> [--find <слово>] [--links] [--part 2]   спросить разрешение и прочитать
+  finder.py site [<сайт> [skip|self|open] [why=robots]]   выбор человека по закрытым сайтам
   finder.py links <поиск> [--rank 1]             открываются ли ссылки мест
   finder.py report <поиск>                       собрать один документ: docx, html и md
+
+  finder.py event <поиск> [<номер или адрес> [<событие>]] [date=...] [form=letter] [next=...] [text="..."]
+                                                 записать, что было с местом; без события - показать журнал
+  finder.py event <поиск> undo <e1>              отменить ошибочное событие
+  finder.py due <поиск>                          кому пора напомнить и какие сайты пора проверить снова
 
 <поиск> - имя папки в searches/ или путь к ней; если поиск один, можно писать «.».
 """
@@ -28,6 +34,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import access  # noqa: E402
+import events  # noqa: E402
 import pages  # noqa: E402
 import report  # noqa: E402
 import robots  # noqa: E402
@@ -59,21 +67,68 @@ def save(path, data):
     report.replace(path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
 
 
+def alive(pid):
+    """Идёт ли ещё программа с таким номером."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":  # os.kill здесь убил бы процесс
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return kernel.GetLastError() == 5  # есть, но доступа нет
+        code = ctypes.c_ulong()
+        ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel.CloseHandle(handle)
+        return not ok or code.value == 259
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OverflowError):
+        return True
+    return True
+
+
+def owner(lock):
+    try:
+        return lock.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
 @contextlib.contextmanager
-def alone(search):
-    """Темы правит одна команда за раз: агент запускает их пачкой. Замок упавшей команды через десять секунд не в счёт."""
+def alone(search, wait=30.0):
+    """Записи правит одна команда за раз: агент запускает их пачкой. Замок живой команды ждём, упавшей - снимаем."""
     lock = search / "topics.lock"
-    for _ in range(100):
+    me = f"{os.getpid()} {os.urandom(6).hex()}"
+    end = time.monotonic() + wait
+    while True:
         try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
         except (FileExistsError, PermissionError):
-            time.sleep(0.1)
+            held = owner(lock)
+            if held is not None:
+                pid = int(held.split()[0]) if held[:1].isdigit() and held.split()[0].isdigit() else 0
+                with contextlib.suppress(OSError):
+                    age = time.time() - lock.stat().st_mtime
+                    # пустой замок: команда прежней версии или обрыв посреди записи; номер процесса со временем достаётся другой
+                    if (pid and not alive(pid)) or (not pid and age > 10) or age > 600:
+                        if owner(lock) == held:
+                            lock.unlink()
+                            continue
+            if time.monotonic() > end:
+                raise Oops(f"папку заняла другая команда, повтори через минуту ({lock})")
+            time.sleep(0.05)
     try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(me)
         yield
     finally:
-        with contextlib.suppress(OSError):
-            lock.unlink()
+        if owner(lock) == me:
+            with contextlib.suppress(OSError):
+                lock.unlink()
 
 
 def find_search(name):
@@ -109,7 +164,14 @@ def cmd_new(a):
     while folder.exists():
         folder, n = Path(f"{base}-{n}"), n + 1
     (folder / "topics").mkdir(parents=True)
-    save(folder / "topics.json", {"title": a.title, "created": today(), "topics": []})
+    data = {"title": a.title, "created": today(), "topics": []}
+    if a.quiet:
+        data["quiet"] = True
+    if a.who:
+        data["who"] = slug(a.who)
+    if a.role:
+        data["role"] = a.role
+    save(folder / "topics.json", data)
     for name in ("profile.md", "log.md"):
         report.replace(folder / name, template(name, title=a.title, date=today()))
     print(folder)
@@ -208,6 +270,10 @@ def cmd_status(a):
               + (f" | ОШИБОК В ЗАПИСЯХ {errors}" if errors else "")
               + (f" | {topic['note']}" if topic["note"] else ""))
     print(f"Всего: мест {total[0]}, фактов {total[1]}, закрытых сайтов {total[2]}")
+    if (search / events.FILE).is_file():
+        now = [x for x in reminders(report.collect(search, today())) if x[0] <= today()]
+        if now:
+            print(f"ПОРА НАПОМНИТЬ: {len(now)}, список: finder.py due {search.name}")
     for topic, q in waiting(search):
         options = q.get("options") or []
         options = " | ".join(map(str, options if isinstance(options, list) else [options]))
@@ -224,6 +290,9 @@ def cmd_check(a):
         for line in report.problems(search / "topics" / topic["dir"]):
             print(f"{topic['id']} {line}")
             count += 1
+    for line in [] if a.number else events.load(search)[1]:
+        print(line)
+        count += 1
     print(f"Ошибок: {count}" if count else "Записи в порядке.")
     return 1 if count else 0
 
@@ -233,15 +302,61 @@ def cmd_robots(a):
     worst = 0
     for url in a.urls:
         state, why = checker.verdict(url, a.visit)
+        choice = access.Access(SEARCHES, today(), alone).choice(url) if state == "closed" else None
+        if choice:
+            why += f"; выбор человека: {access.PICKS[choice['pick']]}"
         print(f"{MARK[state]} | {url} | {why}")
         worst = max(worst, 0 if state in ("open", "empty") else 1)
     return worst
 
 
+def tell(c):
+    how = f" ({access.VIAS[c['via']]})" if c["pick"] == "open" else ""
+    return f"{c['site']} | {c['pick']}: {access.PICKS[c['pick']]}{how} | {c['date']}" + (f" | {c['why']}" if c["why"] else "")
+
+
+def cmd_site(a):
+    book, odd = access.load(SEARCHES)
+    if not a.site:
+        print("\n".join(map(tell, book.values())) or "Выбора по закрытым сайтам ещё нет.")
+        for line in odd:
+            print("НЕ ПОНЯЛ строку, запиши выбор заново:", line)
+        return 0
+    site = access.site_of(a.site)
+    if not site:
+        raise Oops(f"«{a.site}» - не имя сайта; нужно вида jobs.example.org")
+    if a.pick is None:
+        choice = access.look_up(book, "https://" + site)
+        print(tell(choice) if choice else f"{site} | выбора нет")
+        return 0
+    if a.pick not in access.PICKS:
+        raise Oops("выбор бывает: " + ", ".join(f"{k} ({v})" for k, v in access.PICKS.items()))
+    why = a.why.removeprefix("why=")
+    if why and why not in report.WHY:
+        raise Oops("why бывает: " + ", ".join(report.WHY))
+    SEARCHES.mkdir(parents=True, exist_ok=True)
+    with alone(SEARCHES):
+        known = why or book.get(site, {}).get("why", "")
+        if a.pick == "open" and known in access.NEVER:
+            raise Oops(f"с причиной {known} открыть всё равно нельзя: платный доступ остаётся человеку" if known == "paid"
+                       else f"с причиной {known} открыть всё равно нельзя: сайт не отвечает")
+        print(tell(access.choose(SEARCHES, site, a.pick, today(), why)))
+
+
+def reader(agent="all"):
+    checker = robots.Checker(agent)
+    checker.access = access.Access(SEARCHES, today(), alone)
+    return checker
+
+
 def cmd_read(a):
-    checker = robots.Checker(a.agent)
+    checker = reader(a.agent)
     state, why, text = checker.page(a.url, limit=3_000_000, wait=90)
     if state != "open":
+        choice = checker.access.choice(a.url) if state == "closed" else None
+        if choice and not why.count("человек разрешил"):
+            why += f"; выбор человека: {access.PICKS[choice['pick']]}" + (
+                f", {access.VIAS[choice['via']]}" if choice["pick"] == "open" else "")
         print(f"{MARK[state]} | {a.url} | {why}")
         return 1
     if text.startswith("%PDF") or "\0" in text[:2000]:
@@ -285,7 +400,7 @@ def elsewhere(url, why):
 
 def cmd_links(a):
     search = find_search(a.search)
-    places = [p for p in report.collect(search)["places"] if (p.get("rank") or 3) <= a.rank]
+    places = [p for p in report.collect(search, today())["places"] if (p.get("rank") or 3) <= a.rank and not events.applied(p["_events"])]
     result = check_links(places, a.agent)
     save(search / "links.json", {"date": today(), "links": {u: list(v) for u, v in result.items()}})
     dead = [(p, result[p["url"]]) for p in places if result[p["url"]][0] == "fail"]
@@ -307,6 +422,138 @@ def cmd_report(a):
         print(f"[{name}]({report.link_path(path)})")
 
 
+def named(p):
+    company = f" ({p['company']})" if p.get("company") and report.firm(p["company"]) not in report.firm(p["name"]) else ""
+    return (f"№ {p['n']} " if p.get("n") else "") + f"{p['name']}{company}"
+
+
+def every_place(data):
+    return data["places"] + data["rejected"]
+
+
+def find_place(search, data, what):
+    what = what.strip().lstrip("№#").strip()
+    if what.isdigit():
+        hit = [p for p in data["places"] if p["n"] == int(what)]
+        if not hit:
+            path = search / "numbers.json"
+            book = {(b["url"], b["name"]) for b in json.loads(path.read_text(encoding="utf-8-sig")) if b["n"] == int(what)}
+            hit = [p for p in data["rejected"] if book & {report.place_key(p), *p.get("_keys", [])}]
+    elif report.web(what):
+        hit = [p for p in every_place(data) if report.norm(what) in report.addresses(p)]
+        hit = [p for p in hit if p.get("n")] if len(hit) > 1 and sum(bool(p.get("n")) for p in hit) == 1 else hit
+    else:
+        hit = []
+    if len(hit) != 1:
+        raise Oops(f"по «{what}» найдено мест: {len(hit)}. Нужен номер места из документа или точный адрес из записи")
+    return hit[0]
+
+
+def line_of(e):
+    return " | ".join(x for x in (str(e["id"]), e["date"], f"{e['event']}: {events.NAMES[e['event']]}", e.get("form", ""),
+                                  e.get("text", ""), f"дальше {e['next']}" if e.get("next") else "") if x)
+
+
+def same_firm(data, place):
+    """Другие места той же компании, с которыми уже что-то было."""
+    company = report.firm(place.get("company"))
+    return [p for p in every_place(data) if company and p is not place and p["_events"]
+            and report.firm(p.get("company")) == company and any(e["event"] in events.SENT for e in p["_events"])]
+
+
+def cmd_event(a):
+    search = find_search(a.search)
+    with alone(search):
+        data = report.collect(search, today())
+        if not a.place:
+            for p in every_place(data):
+                if p["_events"]:
+                    print(named(p))
+                    print("\n".join("  " + line_of(e) for e in p["_events"]))
+            total = events.count(p["_events"] for p in every_place(data))
+            print(f"Откликов: {total['sent']}, ответили: {total['answered']}, собеседований: {total['meetings']}")
+            return 0
+        if a.place == "undo":
+            if a.what not in {str(e["id"]) for e in data["events"]}:
+                raise Oops(f"нет события {a.what}; список: finder.py event {search.name}")
+            events.add(search, {"event": "undo", "undo": a.what, "date": today()})
+            print(f"Событие {a.what} отменено.")
+            return 0
+        place = find_place(search, data, a.place)
+        if not a.what:
+            print(named(place), place["url"], sep=" | ")
+            print("\n".join(map(line_of, place["_events"])) or "Событий по этому месту нет.")
+            for p in same_firm(data, place):
+                print(f"В той же компании: {named(p)} | {line_of(events.last(p['_events']))}")
+            return 0
+        if a.what not in events.NAMES:
+            raise Oops("событие бывает: " + ", ".join(f"{k} ({v})" for k, v in events.NAMES.items()))
+        given = {}
+        for pair in a.pairs:
+            key, eq, value = pair.partition("=")
+            if not eq or key not in ("date", "form", "next", "text"):
+                raise Oops(f"не понял «{pair}»; можно date=, form=, next=, text=")
+            given[key] = report.ALIEN.sub("", value.strip())
+        given.setdefault("date", today())
+        if given.get("next") == "none":
+            given["next"] = ""
+        elif "next" not in given and report.is_date(given["date"]):
+            given["next"] = events.default_next(a.what, given["date"], given.get("form", ""))
+        for key in ("date", "next"):
+            if (key == "date" or given.get(key)) and not report.is_date(given[key]):
+                raise Oops(f"{key} - дата вида 2027-01-31")
+        if given.get("form") and given["form"] not in events.FORMS:
+            raise Oops("form бывает: " + ", ".join(events.FORMS))
+        if events.private(given.get("text", "")):
+            raise Oops(f"в text есть {' и '.join(events.private(given['text']))}: контакты в журнал не записываем")
+        before = same_firm(data, place) if a.what in ("chosen", "sent") else []
+        e = events.add(search, {"event": a.what, "url": place["url"], "name": place["name"], "company": place.get("company"),
+                                "n": place.get("n"), **given})
+    print(f"Записано: {named(place)}\n{line_of(e)}")
+    for p in before:
+        print(f"ВНИМАНИЕ, в эту компанию уже обращались: {named(p)} | {line_of(events.last(p['_events']))}")
+
+
+NEXT = {"sent": "напомнить о себе", "reminded": "ответа нет и после напоминания: пора записать silent",
+        "reply": "узнать, что решили", "meeting": "собеседование или узнать его итог", "chosen": "откликнуться",
+        "offer": "ответить на предложение"}
+
+
+def reminders(data):
+    """[(дата, место, что сделать)] у всех мест с назначенным шагом."""
+    out = []
+    for p in data["places"]:
+        e = events.last(p["_events"])
+        if e and e.get("next") and e["event"] in NEXT:
+            out.append((e["next"], p, NEXT[e["event"]]))
+    return sorted(out, key=lambda x: x[0])
+
+
+def rechecks(data):
+    out = []
+    for s in data["sources"]:
+        every = str(s.get("every") or "")
+        if re.fullmatch(r"[1-9]\d{0,2}", every) and report.is_date(s.get("date")):
+            day = (datetime.date.fromisoformat(s["date"]) + datetime.timedelta(days=int(every))).isoformat()
+            if day <= data["date"]:
+                out.append((day, s))
+    return sorted(out, key=lambda x: x[0])
+
+
+def cmd_due(a):
+    data = report.collect(find_search(a.search), today())
+    steps = reminders(data)
+    soon = (datetime.date.fromisoformat(today()) + datetime.timedelta(days=7)).isoformat()
+    rows = [f"ПОРА {d} | {named(p)} | {what} | {p['url']}" for d, p, what in steps if d <= today()]
+    rows += [f"ПРОВЕРИТЬ СНОВА с {d} | {s['name']} | {s.get('looked', '')} | {s['url']}" for d, s in rechecks(data)]
+    rows += [f"СРОК {p['deadline']} | {named(p)} | {p['url']}" for p in data["places"]
+             if report.is_date(p.get("deadline")) and p["deadline"] <= soon and not events.applied(p["_events"])]
+    print("\n".join(rows) or "Сегодня никто не ждёт.")
+    for d, p, what in steps:
+        if today() < d <= soon:
+            print(f"СКОРО {d} | {named(p)} | {what}")
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -321,7 +568,10 @@ def main(argv=None):
         s.set_defaults(func=func)
         return s
 
-    add("new", cmd_new, "title")
+    s = add("new", cmd_new, "title")
+    s.add_argument("--quiet", action="store_true", help="тихий режим: нейтральное название документа")
+    s.add_argument("--who", default="", help="условное имя, если на этом компьютере ищут несколько человек")
+    s.add_argument("--role", default="", help="профессия для карточек")
     add("list", cmd_list)
     add("topic", cmd_topic, "search", "title")
     add("set", cmd_set, "search", "number").add_argument("pairs", nargs="+")
@@ -341,6 +591,15 @@ def main(argv=None):
     s.add_argument("--rank", type=int, default=3, help="1 - только первоочередные, 3 - все")
     s.add_argument("--agent", choices=("claude", "openai", "all"), default="all")
     add("report", cmd_report, "search")
+    s = add("event", cmd_event, "search")
+    s.add_argument("place", nargs="?")
+    s.add_argument("what", nargs="?")
+    s.add_argument("pairs", nargs="*")
+    add("due", cmd_due, "search")
+    s = add("site", cmd_site)
+    s.add_argument("site", nargs="?")
+    s.add_argument("pick", nargs="?")
+    s.add_argument("why", nargs="?", default="")
     a = p.parse_args(argv)
     try:
         return a.func(a) or 0
